@@ -4584,7 +4584,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.22';
+      let versaoLocal = '2.5.23';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
@@ -5020,6 +5020,13 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
     verificarPrimeiroAcesso();
     renderCategorias();
     renderGrade();
+
+    // Sincronização rápida (3s) para refletir alterações do celular/retaguarda no PC quase em tempo real
+    setInterval(() => {
+      if (document.visibilityState === 'visible' && typeof DB.carregar === 'function') {
+        DB.carregar().catch(() => {});
+      }
+    }, 3000);
 
     // Verificador periódico de novos pedidos da comanda móvel / garçom para a cozinha
     setInterval(async () => {

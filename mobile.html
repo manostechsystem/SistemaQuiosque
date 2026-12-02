@@ -912,7 +912,7 @@
 
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.22)</span>
+          <span>Atualizações (v2.5.23)</span>
         </button>
       </div>
 
@@ -2791,7 +2791,7 @@
         }
       }
 
-      let VERSAO_LOCAL_APP = '2.5.22';
+      let VERSAO_LOCAL_APP = '2.5.23';
 
       async function verificarAtualizacoesApk(manual = false) {
         try {
@@ -3149,6 +3149,12 @@
         const params = new URLSearchParams(window.location.search);
         const tokenPareamento = params.get('conectar');
         if (!tokenPareamento) return;
+
+        // Se o aparelho já possui sessão ativa salva, não invalida ao recarregar URL antiga
+        if (localStorage.getItem('mob_session_token') && localStorage.getItem('mob_adm_logado') === 'true') {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          return;
+        }
 
         try {
           const resp = await fetch('/api/dispositivos/registrar', {
