@@ -1,5 +1,5 @@
 // Service Worker do ManosTech System — Offline PWA Engine & Push Notifications
-const CACHE_NAME = 'manostech-pwa-v2.5.23';
+const CACHE_NAME = 'manostech-pwa-v2.5.24';
 const ASSETS_STATICOS = [
   './',
   'mobile.html',

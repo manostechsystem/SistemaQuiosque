@@ -912,7 +912,7 @@
 
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.23)</span>
+          <span>Atualizações (v2.5.24)</span>
         </button>
       </div>
 
@@ -2791,7 +2791,7 @@
         }
       }
 
-      let VERSAO_LOCAL_APP = '2.5.23';
+      let VERSAO_LOCAL_APP = '2.5.24';
 
       async function verificarAtualizacoesApk(manual = false) {
         try {
@@ -3276,14 +3276,13 @@
                 if (typeof jsQR === 'function') {
                   const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
                   if (code && code.data) {
-                    let token = code.data.trim();
-                    try {
-                      const u = new URL(token);
-                      const p = u.searchParams.get('conectar');
-                      if (p) token = p;
-                    } catch {}
+                    const raw = code.data.trim();
                     pararScannerQr();
-                    conectarComTokenQr(token);
+                    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+                      window.location.href = raw;
+                      return;
+                    }
+                    conectarComTokenQr(raw);
                     return;
                   }
                 }
