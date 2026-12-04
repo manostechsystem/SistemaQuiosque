@@ -4584,7 +4584,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.25';
+      let versaoLocal = '2.5.26';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
@@ -5021,7 +5021,13 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
     renderCategorias();
     renderGrade();
 
-    // Sincronização rápida (3s) para refletir alterações do celular/retaguarda no PC quase em tempo real
+    // Sincronização em tempo real via SSE + fallback leve (3s)
+    try {
+      const es = new EventSource(apiUrl('/api/eventos'));
+      es.onmessage = () => {
+        if (typeof DB.carregar === 'function') DB.carregar().catch(() => {});
+      };
+    } catch {}
     setInterval(() => {
       if (document.visibilityState === 'visible' && typeof DB.carregar === 'function') {
         DB.carregar().catch(() => {});

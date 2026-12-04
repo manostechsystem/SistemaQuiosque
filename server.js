@@ -971,6 +971,35 @@ const server = http.createServer((req, res) => {
     }
   }
 
+const clientesSSE = new Set();
+let sseDebounce = null;
+function notificarClientesSSE(tipo = 'db-atualizado') {
+  const payload = `data: ${JSON.stringify({ tipo, ts: Date.now() })}\n\n`;
+  for (const res of clientesSSE) {
+    try { res.write(payload); } catch { clientesSSE.delete(res); }
+  }
+}
+if (typeof DATA_FILE === 'string' && fs.existsSync(DATA_FILE)) {
+  try {
+    fs.watch(DATA_FILE, () => {
+      clearTimeout(sseDebounce);
+      sseDebounce = setTimeout(() => notificarClientesSSE('db-atualizado'), 150);
+    });
+  } catch {}
+}
+
+  if (pathname === '/api/eventos') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive'
+    });
+    res.write('data: {"tipo":"conectado"}\n\n');
+    clientesSSE.add(res);
+    req.on('close', () => clientesSSE.delete(res));
+    return;
+  }
+
   if (pathname === '/api/dispositivos/validar') {
     const token = urlObj.searchParams.get('token') || req.headers['x-session-token'];
     const resultado = Dispositivos.validarSessao(token);
