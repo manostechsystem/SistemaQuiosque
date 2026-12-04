@@ -68,6 +68,7 @@ struct WebView: UIViewRepresentable {
     let url: URL
     @Binding var isLoading: Bool
     @Binding var errorMessage: String?
+    @Binding var isOffline: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -100,7 +101,8 @@ struct WebView: UIViewRepresentable {
             content.title = (body["titulo"] as? String) ?? "ManosTech — Rota do Forte"
             content.body = (body["corpo"] as? String) ?? "Nova notificação do sistema"
             content.sound = .default
-            let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+            let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger)
             UNUserNotificationCenter.current().add(req)
         }
 
@@ -116,7 +118,9 @@ struct WebView: UIViewRepresentable {
                 DispatchQueue.main.async {
                     self.parent.isLoading = false
                     if text.contains("1033") || text.localizedCaseInsensitiveContains("Cloudflare") || text.localizedCaseInsensitiveContains("Argo Tunnel") {
-                        self.parent.errorMessage = "Servidor desconectado. Toque abaixo para tentar novamente ou ler o QR Code."
+                        self.parent.isOffline = true
+                    } else {
+                        self.parent.isOffline = false
                     }
                 }
             }
@@ -128,7 +132,7 @@ struct WebView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 DispatchQueue.main.async {
                     self.parent.isLoading = false
-                    self.parent.errorMessage = "Servidor desconectado. Toque abaixo para tentar novamente ou ler o QR Code."
+                    self.parent.isOffline = true
                 }
                 return
             }
@@ -138,13 +142,13 @@ struct WebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             DispatchQueue.main.async {
                 self.parent.isLoading = false
-                self.parent.errorMessage = error.localizedDescription
+                self.parent.isOffline = true
             }
         }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             DispatchQueue.main.async {
                 self.parent.isLoading = false
-                self.parent.errorMessage = error.localizedDescription
+                self.parent.isOffline = true
             }
         }
     }
@@ -156,13 +160,62 @@ struct ContentView: View {
     @State private var showScanner = false
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var isOffline = false
     private let syncTimer = Timer.publish(every: 3600, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ZStack {
             if let url = URL(string: serverURL), !serverURL.isEmpty, errorMessage == nil {
-                WebView(url: url, isLoading: $isLoading, errorMessage: $errorMessage)
-                    .ignoresSafeArea(.container, edges: .bottom)
+                VStack(spacing: 0) {
+                    if isOffline {
+                        HStack(spacing: 8) {
+                            Image(systemName: "wifi.slash")
+                            Text("Servidor offline — mantendo app aberto")
+                                .font(.caption.weight(.semibold))
+                            Spacer()
+                            Button("QR Code") {
+                                showScanner = true
+                            }
+                            .font(.caption.bold())
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.orange.opacity(0.9))
+                        .foregroundColor(.white)
+                    }
+                    ZStack {
+                        WebView(url: url, isLoading: $isLoading, errorMessage: $errorMessage, isOffline: $isOffline)
+                            .ignoresSafeArea(.container, edges: .bottom)
+                        if isOffline {
+                            VStack(spacing: 16) {
+                                Image(systemName: "wifi.slash")
+                                    .font(.system(size: 44))
+                                    .foregroundColor(.orange)
+                                Text("Servidor offline")
+                                    .font(.title3.bold())
+                                Text("O computador principal está desligado ou sem conexão no momento.")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 24)
+                                Button {
+                                    showScanner = true
+                                } label: {
+                                    Label("Ler QR Code", systemImage: "qrcode.viewfinder")
+                                        .frame(maxWidth: 240)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.orange)
+                                Button("Tentar novamente") {
+                                    isOffline = false
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(.systemBackground))
+                        }
+                    }
+                }
             } else {
                 VStack(spacing: 16) {
                     Text("ManosTech — Rota do Forte")
@@ -207,7 +260,7 @@ struct ContentView: View {
                 .onAppear { draftURL = serverURL }
             }
 
-            if isLoading {
+            if isLoading && !isOffline {
                 VStack(spacing: 10) {
                     ProgressView()
                     Text("Conectando...")
@@ -218,6 +271,11 @@ struct ContentView: View {
                 .background(.ultraThinMaterial)
                 .cornerRadius(12)
             }
+        }
+        .onAppear {
+            let center = UNUserNotificationCenter.current()
+            center.delegate = AppNotificationDelegate.shared
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         }
         .onReceive(syncTimer) { _ in
             guard !serverURL.isEmpty, errorMessage != nil else { return }
