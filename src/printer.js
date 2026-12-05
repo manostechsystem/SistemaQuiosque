@@ -8,6 +8,26 @@ const Printer = (() => {
     credito: 'Cartão de crédito'
   };
 
+  // Impressora térmica de 58 mm: o nome do driver/modelo quase sempre traz "58"
+  // (POS-58, XP-58, KP-IM607...). Se o nome indicar 58 mm, o cupom sai em
+  // 58 mm mesmo que a configuração ainda esteja em 80 mm — é o que evita o
+  // corte nas bordas quando o papel é 58 mm e o cupom foi montado para 80 mm.
+  function ehImpressora58(nome) {
+    return typeof nome === 'string' && /(^|[^0-9])58([^0-9]|$)|IM607/i.test(nome);
+  }
+
+  function larguraEfetiva(config, destino) {
+    let largura = Number(config.larguraCupom) || 80;
+    let impressora = (config.impressoraCaixa || '').trim();
+    if (destino === 'cozinha') {
+      largura = Number(config.larguraCozinha) || Number(config.larguraCupom) || 80;
+      const impCoz = (config.impressoraCozinha || '').trim();
+      impressora = (impCoz && impCoz !== 'mesma') ? impCoz : impressora;
+    }
+    if (ehImpressora58(impressora)) return 58;
+    return largura;
+  }
+
   function dataHora(iso) {
     const d = new Date(iso);
     const p = n => String(n).padStart(2, '0');
@@ -21,33 +41,39 @@ const Printer = (() => {
   function dinheiro(n) { return DB.moeda(n).replace('R$ ', ''); }
 
   function base(larguraMm, corpo) {
-    const largura = larguraMm === 58 ? 52 : 72; // área útil
+    // Área útil: 48 mm no papel 58 mm e 70 mm no 80 mm — a largura real de
+    // impressão do papel, não a largura do rolo. O corpo fica centralizado
+    // (margin auto) para a margem do driver não cortar as bordas.
+    const largura = larguraMm === 58 ? 48 : 70;
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
       @page { size: ${larguraMm}mm auto; margin: 0; }
       * { box-sizing: border-box; }
       body {
         width: ${largura}mm;
-        margin: 0; padding: 2mm 1mm 4mm;
+        margin: 0 auto; padding: 2mm 0 4mm;
         font-family: 'Segoe UI', Arial, sans-serif;
-        font-size: ${larguraMm === 58 ? 9 : 10}px;
+        font-size: ${larguraMm === 58 ? 9.5 : 10}px;
         line-height: 1.35;
         color: #000;
+        overflow-wrap: break-word;
       }
       .marca { text-align: center; margin-bottom: 2mm; }
-      .marca__nome { font-size: ${larguraMm === 58 ? 17 : 20}px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
-      .marca__sub { font-size: 8px; letter-spacing: .18em; text-transform: uppercase; margin-top: 0.5mm; }
+      .marca__nome { font-size: ${larguraMm === 58 ? 20 : 22}px; font-weight: 900; letter-spacing: .5px; text-transform: uppercase; overflow-wrap: break-word; }
+      .marca__sub { font-size: 8.5px; letter-spacing: .18em; text-transform: uppercase; margin-top: 0.5mm; }
       .onda { height: 2mm; margin: 1.5mm 0; border-top: 1px solid #000; border-bottom: 1px solid #000; }
-      .info { text-align: center; font-size: 8.5px; line-height: 1.45; }
+      .info { text-align: center; font-size: 9px; line-height: 1.45; }
       .infos { font-size: 8.5px; line-height: 1.45; }
       .sep { border-top: 1px dashed #000; margin: 1.8mm 0; }
       .linha { display: flex; justify-content: space-between; gap: 2mm; }
       .item { margin-bottom: 1.2mm; }
-      .item__nome { font-weight: 700; }
+      .item__nome { font-weight: 700; overflow-wrap: break-word; }
       .item__calc { font-size: 8.5px; display: flex; justify-content: space-between; }
       .tot { font-weight: 800; }
-      .tot--grande { font-size: 14px; font-weight: 800; display: flex; justify-content: space-between; margin: 1mm 0 2mm; }
+      .tot--grande { font-size: ${larguraMm === 58 ? 18 : 20}px; font-weight: 900; display: flex; justify-content: space-between; gap: 2mm; margin: 2mm 0; padding: 1.5mm 0; border-top: 2px solid #000; border-bottom: 2px solid #000; }
+      .pagto { text-align: center; font-weight: 800; font-size: ${larguraMm === 58 ? 10.5 : 11}px; margin: 1mm 0; }
       .centro { text-align: center; }
       .rodape { text-align: center; font-size: 8.5px; margin-top: 2mm; line-height: 1.5; }
+      .rodape b { font-size: 11px; }
       .chave { font-size: 7.5px; word-break: break-all; text-align: center; margin-top: 1.5mm; }
       .mini { font-size: 8px; }
     </style></head><body>${corpo}</body></html>`;
@@ -73,6 +99,7 @@ const Printer = (() => {
     }
 
     const pagamento = PAGAMENTOS[venda.pagamento] || venda.pagamento;
+    const largura = larguraEfetiva(config, 'caixa');
     const descontoHTML = venda.desconto > 0
       ? `<div class="linha"><span>Desconto</span><span>-${dinheiro(venda.desconto)}</span></div>
          <div class="linha"><span>Subtotal</span><span>${dinheiro(venda.subtotal)}</span></div>`
@@ -86,7 +113,7 @@ const Printer = (() => {
     const deveImprimirLogo = config.imprimirLogoCupom !== false && !!logoSrc;
     const logoHTML = deveImprimirLogo
       ? `<div style="text-align:center;margin-bottom:2mm">
-           <img src="${logoSrc}" alt="Logo" style="max-width:${(config.larguraCupom || 80) === 58 ? '38mm' : '48mm'};max-height:22mm;object-fit:contain;display:inline-block;filter:grayscale(100%) contrast(250%);image-rendering:pixelated;" />
+           <img src="${logoSrc}" alt="Logo" style="max-width:${largura === 58 ? '38mm' : '48mm'};max-height:22mm;object-fit:contain;display:inline-block;filter:grayscale(100%) contrast(250%);image-rendering:pixelated;" />
          </div>`
       : '';
 
@@ -101,8 +128,8 @@ const Printer = (() => {
       ${config.telefone ? `<div class="info">${escapar(config.telefone)}</div>` : ''}
       ${config.cnpj ? `<div class="info">CNPJ ${escapar(config.cnpj)}</div>` : ''}
       <div class="destaque-comanda" style="border:2px dashed #000;border-radius:4px;padding:2mm;margin:2mm 0;text-align:center">
-        <div style="font-size:${(config.larguraCupom || 80) === 58 ? 8.5 : 9.5}px;font-weight:800;letter-spacing:0.5px">SEU PEDIDO DO DIA</div>
-        <div style="font-size:${(config.larguraCupom || 80) === 58 ? 22 : 26}px;font-weight:900;line-height:1.15;margin:1mm 0">PEDIDO #${DB.numeroComanda(venda.numeroComanda || venda.numero)}</div>
+        <div style="font-size:${largura === 58 ? 9.5 : 9.5}px;font-weight:800;letter-spacing:0.5px">SEU PEDIDO DO DIA</div>
+        <div style="font-size:${largura === 58 ? 26 : 28}px;font-weight:900;line-height:1.15;margin:1mm 0">PEDIDO #${DB.numeroComanda(venda.numeroComanda || venda.numero)}</div>
         <div style="font-size:8px;font-weight:700;color:#333">Acompanhe pelo número do seu pedido</div>
       </div>
       <div class="sep"></div>
@@ -118,18 +145,18 @@ const Printer = (() => {
       <div class="sep"></div>
       ${descontoHTML}
       <div class="tot--grande"><span>TOTAL</span><span>R$ ${dinheiro(venda.total)}</span></div>
-      <div class="linha"><span>Pagamento</span><span>${escapar(pagamento)}</span></div>
+      <div class="pagto">Pagamento: ${escapar(pagamento)}</div>
       ${trocoHTML}
       <div class="sep"></div>
       <div class="centro mini">${venda.itens.reduce((s, i) => s + i.qtd, 0)} ${venda.itens.reduce((s, i) => s + i.qtd, 0) === 1 ? 'item' : 'itens'}</div>
       <div class="rodape">
-        Obrigado e boa praia!<br>
+        <b>Obrigado e boa praia!</b><br>
         <span class="mini">Documento não fiscal</span>
       </div>
       ${extra.chave ? `<div class="chave">Chave: ${escapar(extra.chave)}</div>` : ''}
     `;
 
-    return base(config.larguraCupom || 80, corpo);
+    return base(largura, corpo);
   }
 
   function montarFechamento(resumo, config) {
@@ -144,7 +171,7 @@ const Printer = (() => {
     const deveImprimirLogo = config.imprimirLogoCupom !== false && !!logoSrc;
     const logoHTML = deveImprimirLogo
       ? `<div style="text-align:center;margin-bottom:2mm">
-           <img src="${logoSrc}" alt="Logo" style="max-width:${(config.larguraCupom || 80) === 58 ? '38mm' : '48mm'};max-height:22mm;object-fit:contain;display:inline-block;filter:grayscale(100%) contrast(250%);image-rendering:pixelated;" />
+           <img src="${logoSrc}" alt="Logo" style="max-width:${larguraEfetiva(config, 'caixa') === 58 ? '38mm' : '48mm'};max-height:22mm;object-fit:contain;display:inline-block;filter:grayscale(100%) contrast(250%);image-rendering:pixelated;" />
          </div>`
       : '';
 
@@ -176,17 +203,17 @@ const Printer = (() => {
       <div class="sep"></div>
       <div class="rodape mini">Conferido por: ____________________</div>
     `;
-    return base(config.larguraCupom || 80, corpo);
+    return base(larguraEfetiva(config, 'caixa'), corpo);
   }
 
   function baseComanda(larguraMm, corpo) {
-    const largura = larguraMm === 58 ? 52 : 72;
+    const largura = larguraMm === 58 ? 48 : 70;
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
       @page { size: ${larguraMm}mm auto; margin: 0; }
       * { box-sizing: border-box; }
       body {
         width: ${largura}mm;
-        margin: 0; padding: 2mm 1mm 6mm;
+        margin: 0 auto; padding: 2mm 0 6mm;
         font-family: 'Segoe UI', Arial, sans-serif;
         color: #000;
         line-height: 1.3;
@@ -245,7 +272,7 @@ const Printer = (() => {
   }
 
   function montarComandaCozinha(venda, itensCozinha, config, extra = {}) {
-    const largura = Number(config.larguraCozinha) || Number(config.larguraCupom) || 80;
+    const largura = larguraEfetiva(config, 'cozinha');
     const totalItens = (itensCozinha || []).reduce((s, i) => s + (i.qtd || 1), 0);
     const numComandaFormatado = DB.numeroComanda(venda.numeroComanda || venda.numero);
     const numCupomFormatado = DB.numeroCupom(venda.numero);
@@ -346,19 +373,22 @@ const Printer = (() => {
   }
 
   async function imprimir(html, config, destino = 'caixa') {
-    let largura = Number(config.larguraCupom) || 80;
     let impressora = (config.impressoraCaixa || '').trim();
 
     if (destino === 'cozinha') {
-      largura = Number(config.larguraCozinha) || Number(config.larguraCupom) || 80;
       const impCoz = (config.impressoraCozinha || '').trim();
       impressora = (impCoz && impCoz !== 'mesma') ? impCoz : (config.impressoraCaixa || '').trim();
     } else if (destino && destino !== 'caixa') {
       // impressora específica passada diretamente
       impressora = String(destino).trim();
     }
+    // A largura da janela acompanha a largura efetiva do cupom, para o
+    // layout impresso ser o mesmo da prévia.
+    const largura = larguraEfetiva(config, destino === 'cozinha' ? 'cozinha' : 'caixa');
 
-    const silencioso = !!config.impressoraSilenciosa;
+    // Se já há uma impressora salva, imprime direto nela sem abrir a janela
+    // de escolha toda vez. Sem impressora salva, abre a janela para escolher.
+    const silencioso = !!config.impressoraSilenciosa || !!impressora;
     try {
       return await window.pdv.imprimirCupom(html, largura, silencioso, impressora);
     } catch (err) {
