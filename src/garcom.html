@@ -783,9 +783,10 @@
       <div id="box-fechamento-garcom">
         <div id="opcoes-pagamento-garcom" style="margin-bottom:12px">
           <label class="campo-rotulo" style="margin-bottom:6px;display:block">Forma de Pagamento Recebida na Mesa:</label>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
-            <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="pix">PIX</button>
-            <button type="button" class="btn-atalho-mesa btn-forma-pg ativo" data-forma="cartao">Cartão</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px">
+            <button type="button" class="btn-atalho-mesa btn-forma-pg ativo" data-forma="pix">PIX</button>
+            <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="debito">Débito</button>
+            <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="credito">Crédito</button>
             <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="dinheiro">Dinheiro</button>
           </div>
         </div>
@@ -878,7 +879,7 @@
       let cardapio = { categorias: [], produtos: [] };
       let pedidoAtual = []; // [{ produtoId, nome, preco, qtd, obs, vaiParaCozinha }]
       let mesaAtual = '';
-      let formaPagamentoEscolhida = 'cartao';
+      let formaPagamentoEscolhida = 'pix';
       let mesaSelecionadaDetalhes = null;
       let favoritosGarcom = []; // IDs dos produtos fixados no cardápio rápido
 
@@ -1490,7 +1491,9 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               mesa,
-              itens: pedidoAtual,
+              // A observação geral do pedido vai em cada item (a comanda da
+              // cozinha renderiza i.obs); antes os itens iam com obs: ''.
+              itens: pedidoAtual.map(i => ({ ...i, obs: (i.obs || '').trim() || obsGeral })),
               garcom: garcomLogado.nome,
               garcomId: garcomLogado.id,
               obs: obsGeral

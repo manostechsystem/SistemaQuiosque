@@ -136,7 +136,11 @@ const App = (() => {
         <span class="cat__n">${total}</span>
       </button>
       ${lista.map(c => {
-        const n = prods.filter(p => p.categoriaId === c.id).length;
+        // Órfãos (categoriaId inválido/ausente) contam no chip "Outros",
+        // igual ao bloco "Outros" da vista "Todas" em renderGrade.
+        const n = /outro/i.test(c.nome)
+          ? prods.filter(p => p.categoriaId === c.id || !lista.some(cc => cc.id === p.categoriaId)).length
+          : prods.filter(p => p.categoriaId === c.id).length;
         const ico = iconeCategoria(c);
         const tagCozinha = /pastel/i.test(c.nome) ? `<span class="cat__tag-cozinha">${UI.icone('cozinha')} Cozinha</span>` : '';
         return `
@@ -157,8 +161,14 @@ const App = (() => {
 
   function filtrarProdutos() {
     const termo = st.busca.trim().toLowerCase();
+    const cats = DB.categorias();
+    const catAtual = cats.find(c => c.id === st.cat);
+    // Órfão (categoriaId inválido/ausente) é "Outros": ao clicar no chip
+    // "Outros" ele aparece, em vez de sumir da grade.
+    const ehOutros = catAtual && /outro/i.test(catAtual.nome);
+    const ehOrfao = p => !cats.some(cc => cc.id === p.categoriaId);
     return produtos().filter(p => {
-      if (st.cat !== 'todas' && p.categoriaId !== st.cat) return false;
+      if (st.cat !== 'todas' && p.categoriaId !== st.cat && !(ehOutros && ehOrfao(p))) return false;
       if (!termo) return true;
       return p.nome.toLowerCase().includes(termo) || (p.codigo || '').toLowerCase().includes(termo);
     });
@@ -174,10 +184,20 @@ const App = (() => {
     return DB.moeda(p.preco);
   }
 
+  let ultimoRenderGradeChave = '';
   function renderGrade() {
     const prods = produtos();
     const termo = st.busca.trim().toLowerCase();
     const ehAdmin = st.usuario?.papel === 'admin';
+    // Guarda o último estado renderizado: sem mudança real (mesma categoria,
+    // busca, catálogo, estoque, preços e carrinho), não redesenha a grade
+    // inteira a cada tecla/clique.
+    const chaveGrade = [st.cat, termo, ehAdmin ? 'a' : 'c',
+      prods.map(p => `${p.id}:${p.estoque}:${p.preco}:${p.acessoRapido ? 1 : 0}`).join(','),
+      st.carrinho.map(i => `${i.itemKey || i.produtoId}:${i.qtd}`).join(',')
+    ].join('|');
+    if (chaveGrade === ultimoRenderGradeChave) return;
+    ultimoRenderGradeChave = chaveGrade;
 
     // 1. Renderiza os cards menores de Acesso Rápido
     renderAcessoRapido(prods, ehAdmin);
@@ -572,6 +592,17 @@ const App = (() => {
         <div id="pg-outro" hidden>
           <div class="pg-valor-campo"><span>Recebimento</span><b>${DB.moeda(tot)}</b></div>
           <p class="dica-tecla">Confirme o recebimento na maquininha ou no aplicativo e finalize.</p>
+        </div>
+        <div class="campo" id="pg-bandeira-campo" hidden>
+          <label for="pg-bandeira">Bandeira do cartão</label>
+          <select id="pg-bandeira" style="width:100%;height:44px;border:1.5px solid var(--borda-forte);border-radius:10px;padding:0 12px;font-size:14px;background:var(--afundado);color:var(--tinta)">
+            <option value="01">Visa</option>
+            <option value="02">Mastercard</option>
+            <option value="06">Elo</option>
+            <option value="03">American Express</option>
+            <option value="07">Hipercard</option>
+            <option value="99">Outras bandeiras</option>
+          </select>
         </div>`,
       rodape: `
         <div class="total-modal"><span>Total</span><b>${DB.moeda(tot)}</b></div>
@@ -612,6 +643,8 @@ const App = (() => {
       corpo.querySelectorAll('.pg-forma').forEach(b => b.classList.toggle('ativo', b.dataset.f === f));
       elDin.hidden = f !== 'dinheiro';
       elOutro.hidden = f === 'dinheiro';
+      const campoBandeira = corpo.querySelector('#pg-bandeira-campo');
+      if (campoBandeira) campoBandeira.hidden = !(f === 'debito' || f === 'credito');
       pintar();
     }
 
@@ -635,7 +668,12 @@ const App = (() => {
       if (forma === 'dinheiro' && recebido() < tot) return;
       confirmando = true;
       const r = forma === 'dinheiro' ? recebido() : tot;
-      const cliente = (document.querySelector('#pg-cliente')?.value || '').trim();
+      // P3: venda de comanda carrega "Mesa X" quando não há cliente digitado.
+      const clienteDigitado = (document.querySelector('#pg-cliente')?.value || '').trim();
+      const cliente = clienteDigitado || (st.clienteComandaMesa ? `Mesa ${st.clienteComandaMesa}` : '');
+      const bandeiraCodigo = (forma === 'debito' || forma === 'credito')
+        ? (document.querySelector('#pg-bandeira')?.value || '01') : null;
+      const comandaEmFechamento = st.comandaEmFechamento || null;
       const obsCozinha = (document.querySelector('#pg-obs')?.value || '').trim();
       try {
         let dadosFiscais = null;
@@ -648,7 +686,7 @@ const App = (() => {
             itens: st.carrinho,
             numero: (DB.estado.config.ultimoCupom || 0) + 1,
             cliente
-          }, cfg());
+          }, cfg(), { bandeiraCodigo });
         }
 
         const venda = DB.registrarVenda({
@@ -659,9 +697,22 @@ const App = (() => {
           operador: st.usuario?.nome,
           cliente,
           obsCozinha,
-          dadosFiscais
+          dadosFiscais,
+          // P3/P2: comanda do garçom já baixou o estoque no lançamento.
+          pularBaixaEstoque: !!comandaEmFechamento
         });
-        const fiscal = dadosFiscais || Fiscal.emitir(venda, cfg());
+        // DANFE só para pagamento fiscal (PIX/débito/crédito): venda em
+        // dinheiro com emissor ativo gerava DANFE órfã (chave não gravada e
+        // fora do lote). A chave fiscal já foi gravada na venda via
+        // dadosFiscais em registrarVenda.
+        const fiscal = dadosFiscais || { ok: true, fiscal: false, mensagem: 'Cupom não fiscal' };
+        // P3: concluiu o pagamento da comanda — encerra-a (não fica aberta
+        // para vender de novo) e limpa a fila da cozinha da mesa.
+        if (comandaEmFechamento && DB.encerrarComandaAposVenda) {
+          DB.encerrarComandaAposVenda(comandaEmFechamento, venda.id);
+        }
+        st.comandaEmFechamento = null;
+        st.clienteComandaMesa = null;
         UI.fecharModal();
         st.carrinho = [];
         st.desconto = 0;
@@ -1603,7 +1654,8 @@ const App = (() => {
       alertas: { tit: 'Central de Alertas de Reposição', sub: 'Histórico e monitoramento de produtos em nível crítico' },
       compras: { tit: 'Entradas de Mercadorias (XML)', sub: 'Importação automática de notas fiscais NF-e' },
       contabilidade: { tit: 'Contabilidade Fiscal', sub: 'Exportação fiscal exclusiva de cartões e PIX' },
-      funcionarios: { tit: 'Equipe & Funcionários', sub: 'Gestão de acessos e permissões' }
+      funcionarios: { tit: 'Equipe & Funcionários', sub: 'Gestão de acessos e permissões' },
+      categorias: { tit: 'Categorias', sub: 'Organização do catálogo de produtos' }
     };
     const info = titulos[st.retAba] || titulos.financeiro;
     if ($('#ret-titulo')) $('#ret-titulo').textContent = info.tit;
@@ -1619,6 +1671,7 @@ const App = (() => {
     if (st.retAba === 'compras') renderComprasTab();
     if (st.retAba === 'contabilidade') renderContabilidadeTab();
     if (st.retAba === 'funcionarios') renderFuncionariosTab();
+    if (st.retAba === 'categorias') renderCategoriasTab();
   }
 
   /* ---- ABA ALERTAS DA RETAGUARDA (CENTRAL DE ALERTAS COM MINI CALENDÁRIO E ACCORDION POR DIA) ---- */
@@ -2231,8 +2284,9 @@ const App = (() => {
                   controlaEstoque: true,
                   estoque: 0,
                   ncm: item.ncm || fiscalCat.ncm,
-                  cfop: fiscalCat.cfop,
-                  csosn: fiscalCat.csosn,
+                  // CFOP/CSOSN do XML vencem a tabela por prefixo de NCM.
+                  cfop: (item.cfop || '').replace(/\D/g, '') || fiscalCat.cfop,
+                  csosn: (item.csosn || '').replace(/\D/g, '') || fiscalCat.csosn,
                   vaiParaCozinha: /comida|lanche|por[cç][aã]o|pastel|frango|batata/i.test(item.xProd)
                 };
                 const cadastrado = DB.salvarProduto(novoProd);
@@ -2602,7 +2656,15 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
     }
 
     const periodoNome = inicio && fim ? `${inicio}_a_${fim}` : new Date().toISOString().slice(0, 10);
-    const xmlConteudo = Fiscal.gerarLoteContabilidadeXml(vendasContabeis, cfg(), `${inicio} a ${fim}`);
+    // Gera o lote em fatias (20 vendas por vez, cedendo o controle entre
+    // elas) para não travar a tela num período grande.
+    const xmlsPartes = [];
+    for (let i = 0; i < vendasContabeis.length; i++) {
+      xmlsPartes.push(Fiscal.montarXmlVendaContabil(vendasContabeis[i], cfg()));
+      if (i % 20 === 19) await new Promise(r => setTimeout(r, 0));
+    }
+    const totalContabilPre = DB.arred(vendasContabeis.reduce((s, v) => s + v.total, 0));
+    const xmlConteudo = Fiscal.gerarLoteContabilidadeXmlComXmls(xmlsPartes.join('\n'), cfg(), `${inicio} a ${fim}`, vendasContabeis.length, totalContabilPre);
     const nomePadrao = `contabilidade-vendas-eletronicas-${periodoNome}.xml`;
 
     const ok = await window.pdv.salvarContabilidade(nomePadrao, xmlConteudo, 'xml');
@@ -2611,6 +2673,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
     const totalContabil = DB.arred(vendasContabeis.reduce((s, v) => s + v.total, 0));
     const vendasDinheiro = todasVendasPeriodo.filter(v => v.pagamento === 'dinheiro');
     const novoLote = DB.salvarLoteContabil({
+      vendaIds: vendasContabeis.map(v => v.id),
       periodo: `${inicio ? UI.dataCurta(inicio) : 'Início'} até ${fim ? UI.dataCurta(fim) : 'Hoje'}`,
       dataInicio: inicio,
       dataFim: fim,
@@ -2667,7 +2730,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
       if (!c) return;
       UI.confirmar({
         titulo: 'Excluir categoria',
-        texto: `Excluir "${c.nome}"? Os produtos dela ficam sem categoria.`,
+        texto: `Excluir "${c.nome}"? A exclusão é recusada enquanto houver produtos vinculados — mova-os para outra categoria antes.`,
         acao: 'Excluir',
         perigo: true
       }).then(ok => {
@@ -3029,7 +3092,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
   // Aplica a logomarca no sistema (topo e login)
   function aplicarLogoSistema(logoUrl) {
     let src = logoUrl;
-    if (!src || src.includes('logo-topo') || src.includes('logo-pordosol') || src.includes('logo.png')) {
+    if (!src || src.includes('logo.png')) {
       src = 'assets/manostech-logo.png?v=2.4.6';
     }
     const logoTopo = $('#app-logo-topo');
@@ -4146,6 +4209,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
         }));
         st.desconto = 0;
         st.clienteComandaMesa = cmd.mesa;
+        st.comandaEmFechamento = cmd.id;
         renderCarrinho();
         UI.fecharModal();
         UI.toast(`Itens da Mesa ${cmd.mesa} carregados no caixa. Prossiga com o pagamento!`);
@@ -4230,7 +4294,6 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
     $('#btn-pagar').onclick = abrirPagamento;
 
     if ($('#btn-novo-produto')) $('#btn-novo-produto').onclick = () => formProduto(null);
-    if ($('#btn-importar-xml')) $('#btn-importar-xml').onclick = importarXmlFluxo;
     if ($('#btn-compras-importar')) $('#btn-compras-importar').onclick = importarXmlFluxo;
     if ($('#btn-contabil-filtrar')) $('#btn-contabil-filtrar').onclick = filtrarEAtualizarContabilidade;
     if ($('#btn-contabil-exportar')) $('#btn-contabil-exportar').onclick = exportarXmlContabilidadeFluxo;
@@ -4650,7 +4713,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.26';
+      let versaoLocal = '2.5.36';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
@@ -4670,7 +4733,10 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
         // 1. Tenta GitHub Releases API oficial
         try {
-          const respGh = await fetch('https://api.github.com/repos/manostechsystem/SistemaQuiosque/releases/latest', { cache: 'no-store' });
+          const ctrlGh = new AbortController();
+          const timerGh = setTimeout(() => ctrlGh.abort(), 8000);
+          const respGh = await fetch('https://api.github.com/repos/manostechsystem/SistemaQuiosque/releases/latest', { cache: 'no-store', signal: ctrlGh.signal });
+          clearTimeout(timerGh);
           if (respGh.ok) {
             const rel = await respGh.json();
             const vTag = (rel.tag_name || '').replace(/^v/, '').trim();
@@ -4689,7 +4755,10 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
         // 2. Fallback: package.json do repositório
         if (!dadosRemotos || !dadosRemotos.versao) {
           try {
-            const respPkg = await fetch('https://raw.githubusercontent.com/manostechsystem/SistemaQuiosque/main/package.json', { cache: 'no-store' });
+            const ctrlPkg = new AbortController();
+            const timerPkg = setTimeout(() => ctrlPkg.abort(), 8000);
+            const respPkg = await fetch('https://raw.githubusercontent.com/manostechsystem/SistemaQuiosque/main/package.json', { cache: 'no-store', signal: ctrlPkg.signal });
+            clearTimeout(timerPkg);
             if (respPkg.ok) {
               const pkg = await respPkg.json();
               const v = (pkg.version || '').trim();
@@ -5117,6 +5186,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
           for (const mesaKey of Object.keys(porMesa)) {
             const grp = porMesa[mesaKey];
             const vendaFicticia = {
+              numero: Number(grp.mesa) || 1,
               numeroComanda: grp.mesa,
               cliente: `Mesa ${grp.mesa} (${grp.garcom})`,
               data: new Date().toISOString()
@@ -5124,7 +5194,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             const comandaTexto = Printer.montarComandaCozinha(vendaFicticia, grp.itens, cfg());
             await Printer.imprimir(comandaTexto, cfg(), 'cozinha', Printer.viasCozinha(cfg()));
             DB.marcarCozinhaImpresso(grp.ids);
-            SomAlerta.tocar('sirene_oficial');
+            if (typeof SomAlerta !== 'undefined' && SomAlerta && typeof SomAlerta.tocar === 'function') SomAlerta.tocar('sirene_oficial');
             UI.toast(`Pedido da Mesa ${grp.mesa} enviado à Cozinha pelo Garçom ${grp.garcom}!`);
           }
         } else {

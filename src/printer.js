@@ -296,7 +296,10 @@ const Printer = (() => {
         ${(itensCozinha || []).map(i => `
           <div class="item-cozinha">
             <div class="item-cozinha__qtd">[ ${i.qtd}x ]</div>
-            <div class="item-cozinha__nome">${escapar(i.nome)}</div>
+            <div>
+              <div class="item-cozinha__nome">${escapar(i.nome)}</div>
+              ${i.obs ? `<div style="font-size:${largura === 58 ? '10' : '11'}px;font-weight:700;margin-top:1mm">OBS: ${escapar(i.obs)}</div>` : ''}
+            </div>
           </div>
         `).join('')}
       </div>

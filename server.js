@@ -12,6 +12,59 @@ const { DATA_DIR } = require('./pasta-dados.js');
 const PORT = 3000;
 const SRC_DIR = path.join(__dirname, 'src');
 const DATA_FILE = path.join(DATA_DIR, 'pdv.json');
+const REVISAO_FILE = path.join(DATA_DIR, 'db-revisao.json');
+
+/* Revisão do banco (R3) + cache em memória (perf):
+   - O pdv.json parseado fica em cache e só é relido quando mtime/tamanho
+     mudam (antes, cada requisição reparseava o arquivo inteiro).
+   - Cada escrita (por qualquer rota) incrementa a revisão, persistida em
+     db-revisao.json; o cliente envia a revisão-base no POST /api/db e
+     recebe 409 quando outro aparelho escreveu antes dele. */
+let cacheBanco = { mtimeMs: 0, size: 0, dados: null };
+let revisaoBanco = 0;
+try {
+  const r = JSON.parse(fs.readFileSync(REVISAO_FILE, 'utf8'));
+  revisaoBanco = Number(r.revisao) || 0;
+} catch {}
+function persistirRevisao() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(REVISAO_FILE, JSON.stringify({ revisao: revisaoBanco, atualizadoEm: new Date().toISOString() }), 'utf8');
+  } catch {}
+}
+function lerBanco() {
+  try {
+    if (!fs.existsSync(DATA_FILE)) return {};
+    const st = fs.statSync(DATA_FILE);
+    if (cacheBanco.dados && cacheBanco.mtimeMs === st.mtimeMs && cacheBanco.size === st.size) return cacheBanco.dados;
+    const dados = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    const mudouFora = cacheBanco.dados !== null;
+    cacheBanco = { mtimeMs: st.mtimeMs, size: st.size, dados };
+    // Escrita externa (ex.: PDV Electron, que salva direto no arquivo):
+    // a revisão avança para o POST /api/db não sobrescrever sem ver.
+    if (mudouFora) { revisaoBanco++; persistirRevisao(); }
+    return dados;
+  } catch {
+    return {};
+  }
+}
+function escreverBanco(db) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = DATA_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
+  fs.renameSync(tmp, DATA_FILE);
+  const st = fs.statSync(DATA_FILE);
+  cacheBanco = { mtimeMs: st.mtimeMs, size: st.size, dados: db };
+  revisaoBanco++;
+  persistirRevisao();
+}
+function obterProximoNumeroComandaServidor(db, agoraIso) {
+  const dataDia = (agoraIso || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const vendasHoje = (db.vendas || []).filter(v => (v.data || '').slice(0, 10) === dataDia);
+  const maxHoje = vendasHoje.reduce((m, v) => Math.max(m, Number(v.numeroComanda) || 0), 0);
+  const ultimoCfg = (db.config && db.config.dataUltimaComanda === dataDia) ? (Number(db.config.ultimoNumeroComanda) || 0) : 0;
+  return Math.max(maxHoje, ultimoCfg) + 1;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -222,34 +275,47 @@ function enviarPushParaTodos(payload) {
   });
 }
 
-function notificarVenda(venda) {
+async function notificarVenda(venda) {
   if (!venda || !venda.id) return;
   const estado = carregarEstadoPush();
   if (estado.vendasNotificadas.includes(venda.id)) return; // já notificada
-  estado.vendasNotificadas.push(venda.id);
-  salvarEstadoPush(estado);
   const detalhe = [venda.cliente ? String(venda.cliente) : '', venda.operador ? 'por ' + venda.operador : '']
     .filter(Boolean).join(' ');
-  enviarPushParaTodos({
+  // O id só é gravado em push-estado.json DEPOIS do envio confirmado:
+  // antes, uma falha de envio marcava a venda como notificada e ela nunca
+  // era reenviada. Sem inscrições, não há nada a enviar (grava direto).
+  const resultado = await enviarPushParaTodos({
     titulo: '💰 Nova venda — ' + formatarReal(venda.total),
     corpo: 'Pagamento: ' + (venda.pagamento || '—') + (detalhe ? ' · ' + detalhe : ''),
     tag: 'venda-' + venda.id,
     url: 'mobile.html'
   });
+  if (resultado && (resultado.total === 0 || resultado.enviados > 0)) {
+    const estadoAtual = carregarEstadoPush();
+    if (!estadoAtual.vendasNotificadas.includes(venda.id)) {
+      estadoAtual.vendasNotificadas.push(venda.id);
+      salvarEstadoPush(estadoAtual);
+    }
+  }
 }
 
-function notificarAlertaEstoque(alerta) {
+async function notificarAlertaEstoque(alerta) {
   if (!alerta || !alerta.id) return;
   const estado = carregarEstadoPush();
   if (estado.alertasNotificados.includes(alerta.id)) return; // já notificado
-  estado.alertasNotificados.push(alerta.id);
-  salvarEstadoPush(estado);
-  enviarPushParaTodos({
+  const resultado = await enviarPushParaTodos({
     titulo: '⚠️ Estoque baixo: ' + alerta.produtoNome,
     corpo: 'Restam ' + alerta.estoqueAtual + ' (mínimo ' + alerta.estoqueMinimo + ')',
     tag: 'alerta-' + alerta.id,
     url: 'mobile.html'
   });
+  if (resultado && (resultado.total === 0 || resultado.enviados > 0)) {
+    const estadoAtual = carregarEstadoPush();
+    if (!estadoAtual.alertasNotificados.includes(alerta.id)) {
+      estadoAtual.alertasNotificados.push(alerta.id);
+      salvarEstadoPush(estadoAtual);
+    }
+  }
 }
 
 // Compara o banco anterior com o novo e dispara push só para eventos novos
@@ -333,6 +399,20 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ erro: 'Texto não informado' }));
       return;
     }
+    // ?formato=png: devolve o PNG direto, para a DANFE usar o endpoint
+    // local em vez do qrserver.com externo.
+    if (urlObj.searchParams.get('formato') === 'png') {
+      QRCode.toBuffer(texto, { margin: 1, width: 260 }, (err, buf) => {
+        if (err) {
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ erro: err.message }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+        res.end(buf);
+      });
+      return;
+    }
     QRCode.toDataURL(texto, { margin: 1, width: 260 }, (err, dataUrl) => {
       if (err) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -355,14 +435,17 @@ const server = http.createServer((req, res) => {
     const vAtual = pkg.version || '2.5.1';
     const apkLocal = path.join(__dirname, 'dist_mobile', 'ManosTech-System.apk');
     const temApkLocal = fs.existsSync(apkLocal);
-    const directApkUrl = `https://github.com/manostechsystem/SistemaQuiosque/releases/download/v${vAtual}/ManosTech-System.apk`;
+    // Sem APK local, NÃO inventar URL de release: o cliente verifica se o
+    // asset .apk existe na release antes de oferecer o download (M2).
+    const directApkUrl = temApkLocal ? '/dist_mobile/ManosTech-System.apk' : null;
 
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
       versao: vAtual,
       nome: 'ManosTech System Mobile',
-      downloadUrl: temApkLocal ? '/dist_mobile/ManosTech-System.apk' : directApkUrl,
+      downloadUrl: directApkUrl,
       downloadApkUrl: directApkUrl,
+      temApk: temApkLocal,
       temDownloadLocal: temApkLocal,
       notas: 'Nova versão oficial ManosTech com suporte a temas visuais customizáveis, melhorias de desempenho e sincronização em tempo real.',
       data: new Date().toISOString().slice(0, 10)
@@ -397,7 +480,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const { usuario, senha } = JSON.parse(corpo || '{}');
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         const u = String(usuario || '').trim().toLowerCase();
         const f = (db.funcionarios || []).find(x => x.usuario === u);
         if (!f || f.ativo === false) {
@@ -452,7 +535,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const { usuario, novaSenha } = JSON.parse(corpo || '{}');
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         const u = String(usuario || '').trim().toLowerCase();
         const f = (db.funcionarios || []).find(x => x.usuario === u);
         if (!f) {
@@ -468,7 +551,7 @@ const server = http.createServer((req, res) => {
         }
         f.senha = 'salt:hash-' + s;
         f.trocarSenhaNoPrimeiroLogin = false;
-        fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+        escreverBanco(db);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, mensagem: 'Senha alterada com sucesso! Você já pode atender.' }));
       } catch (err) {
@@ -481,7 +564,7 @@ const server = http.createServer((req, res) => {
 
   // 3. Cardápio Completo com Estoque e Disponibilidade em Tempo Real
   if (pathname === '/api/garcom/cardapio' && req.method === 'GET') {
-    const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+    const db = lerBanco();
     const categorias = (db.categorias || []).sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
     const produtos = (db.produtos || []).map(p => {
       const qtdEstoque = Number(p.estoque) || 0;
@@ -522,7 +605,7 @@ const server = http.createServer((req, res) => {
         if (!mesa || !String(mesa).trim()) throw new Error('Informe o número ou nome da mesa/guarda-sol.');
         if (!Array.isArray(itens) || !itens.length) throw new Error('Selecione ao menos um produto.');
 
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         if (!db.comandasAbertas) db.comandasAbertas = [];
         if (!db.pedidosCozinhaFila) db.pedidosCozinhaFila = [];
 
@@ -575,9 +658,15 @@ const server = http.createServer((req, res) => {
 
         itens.forEach(it => {
           const prod = (db.produtos || []).find(p => p.id === it.produtoId);
+          if (!prod) throw new Error('Produto não encontrado no cardápio.');
           const qtd = Math.max(1, Number(it.qtd) || 1);
-          const preco = it.preco != null ? Number(it.preco) : (prod ? Number(prod.preco) || 0 : 0);
-          const vaiCozinha = it.vaiParaCozinha != null ? !!it.vaiParaCozinha : (prod ? (prod.vaiParaCozinha || prod.categoriaId === 'cat-pasteis') : false);
+          // P11: qtd acima do estoque é rejeitada; o preço é SEMPRE o do
+          // cadastro — o preço enviado pelo cliente é ignorado.
+          if (prod.controlaEstoque && qtd > (Number(prod.estoque) || 0)) {
+            throw new Error(`Estoque insuficiente para "${prod.nome}" (restam ${Number(prod.estoque) || 0}).`);
+          }
+          const preco = Number(prod.preco) || 0;
+          const vaiCozinha = it.vaiParaCozinha != null ? !!it.vaiParaCozinha : (prod ? (prod.vaiParaCozinha || prod.categoriaId === 'cat-pasteis' || /pastel/i.test(prod.nome || '')) : false);
 
           const itemRegistro = {
             id: 'item-cmd-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
@@ -617,7 +706,7 @@ const server = http.createServer((req, res) => {
         const novosAlertas = gerarAlertasEstoqueServidor(db);
         novosAlertas.forEach(a => notificarAlertaEstoque(a));
 
-        fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+        escreverBanco(db);
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
@@ -636,7 +725,7 @@ const server = http.createServer((req, res) => {
 
   // 5. Lista de Mesas e Comandas Abertas
   if (pathname === '/api/garcom/comandas' && req.method === 'GET') {
-    const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+    const db = lerBanco();
     const abertas = (db.comandasAbertas || []).filter(c => c.status !== 'fechada');
     enviarRespostaOtimizada(req, res, 200, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -652,7 +741,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const { mesa, pagamento, operador, garcomId } = JSON.parse(corpo || '{}');
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         const func = (db.funcionarios || []).find(f => f.id === garcomId || f.usuario === operador);
         if (!func || (!func.podeFecharConta && func.papel !== 'admin')) {
           res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -667,10 +756,27 @@ const server = http.createServer((req, res) => {
           return;
         }
 
+        // P9: só os 4 meios válidos; 'fiado'/'cartao' e afins são rejeitados.
+        const pagamentosValidos = ['pix', 'debito', 'credito', 'dinheiro'];
+        const pagto = String(pagamento || 'pix').trim().toLowerCase();
+        if (!pagamentosValidos.includes(pagto)) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, erro: 'Forma de pagamento inválida. Use PIX, Débito, Crédito ou Dinheiro.' }));
+          return;
+        }
+        // P8: sem caixa aberto, nada de venda órfã com caixaId 'cx-garcom'.
+        const caixaAberto = (db.caixas || []).find(c => !c.fechadoEm);
+        if (!caixaAberto) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, erro: 'Abra o caixa para vender.' }));
+          return;
+        }
+
         const cmd = db.comandasAbertas[cmdIndex];
         const numero = (db.config.ultimoCupom || 0) + 1;
         const agoraIso = new Date().toISOString();
-        const numeroComanda = (db.config.ultimoNumeroComanda || 0) + 1;
+        // P10: numeroComanda respeita o reset diário (como DB.obterProximoNumeroComanda).
+        const numeroComanda = obterProximoNumeroComandaServidor(db, agoraIso);
 
         const venda = {
           id: 'v-' + Date.now().toString(36),
@@ -681,26 +787,32 @@ const server = http.createServer((req, res) => {
           subtotal: cmd.total,
           desconto: 0,
           total: cmd.total,
-          pagamento: pagamento || 'dinheiro',
+          pagamento: pagto,
           recebido: cmd.total,
           troco: 0,
-          caixaId: (db.caixas && db.caixas.find(c => !c.fechadoEm)?.id) || 'cx-garcom',
+          caixaId: caixaAberto.id,
           operador: operador || func.nome || 'Garçom',
           cliente: `Mesa ${cmd.mesa} (${func.nome})`
         };
 
         if (!db.vendas) db.vendas = [];
         db.vendas.push(venda);
+        db.config = db.config || {};
         db.config.ultimoCupom = numero;
+        db.config.dataUltimaComanda = agoraIso.slice(0, 10);
         db.config.ultimoNumeroComanda = numeroComanda;
 
         // Remove das comandas ativas
         db.comandasAbertas.splice(cmdIndex, 1);
+        // P4: o pedido da mesa sai da fila da cozinha ao fechar a conta.
+        if (db.pedidosCozinhaFila) {
+          db.pedidosCozinhaFila = db.pedidosCozinhaFila.filter(f => f.comandaId !== cmd.id);
+        }
 
         // Venda nova: dispara push (o estado evita repetir se o mesmo banco for sincronizado de novo)
         notificarVenda(venda);
 
-        fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+        escreverBanco(db);
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, venda, mensagem: `Conta da Mesa ${cmd.mesa} finalizada com sucesso!` }));
@@ -719,7 +831,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const { usuario, tipo } = JSON.parse(corpo || '{}');
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         const u = String(usuario || '').trim().toLowerCase();
         const f = (db.funcionarios || []).find(x => x.usuario === u);
         if (!f) {
@@ -746,7 +858,7 @@ const server = http.createServer((req, res) => {
           f.pontos.push({ data: agoraIso, tipo: 'saida' });
         }
 
-        fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+        escreverBanco(db);
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
@@ -766,7 +878,7 @@ const server = http.createServer((req, res) => {
 
   // 8. Consulta de Status e Presença do Garçom (Polling de Segurança no App Móvel)
   if (pathname === '/api/garcom/status' && req.method === 'GET') {
-    const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+    const db = lerBanco();
     const usuario = String(query.usuario || '').trim().toLowerCase();
     const f = (db.funcionarios || []).find(x => x.usuario === usuario);
     if (!f) {
@@ -797,7 +909,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const { usuario, motivo } = JSON.parse(corpo || '{}');
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         const u = String(usuario || '').trim().toLowerCase();
         const f = (db.funcionarios || []).find(x => x.usuario === u || x.id === u);
         if (!f) {
@@ -816,7 +928,7 @@ const server = http.createServer((req, res) => {
         f.bloqueadoEm = new Date().toISOString();
         f.motivoBloqueio = motivo || 'Bloqueio preventivo pelo Administrador';
 
-        fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+        escreverBanco(db);
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
@@ -839,7 +951,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const { usuario } = JSON.parse(corpo || '{}');
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         const u = String(usuario || '').trim().toLowerCase();
         const f = (db.funcionarios || []).find(x => x.usuario === u || x.id === u);
         if (!f) {
@@ -852,7 +964,7 @@ const server = http.createServer((req, res) => {
         f.bloqueadoEm = null;
         f.motivoBloqueio = null;
 
-        fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+        escreverBanco(db);
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
@@ -870,7 +982,7 @@ const server = http.createServer((req, res) => {
 
   // 11. Lista de Garçons e Presenças em Tempo Real para o PDV / ADM
   if (pathname === '/api/garcom/ativos' && req.method === 'GET') {
-    const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+    const db = lerBanco();
     const garcons = (db.funcionarios || [])
       .filter(f => f.papel === 'garcom')
       .map(f => ({
@@ -893,12 +1005,27 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Endpoint leve de revisão/hash do banco (perf): o cliente consulta só
+  // a revisão a cada sync e baixa o arquivo inteiro só quando ela mudar.
+  if (pathname === '/api/db-revisao' && req.method === 'GET') {
+    const db = lerBanco();
+    let hash = '';
+    try {
+      const st = fs.statSync(DATA_FILE);
+      hash = st.mtimeMs + '-' + st.size;
+    } catch {}
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify({ ok: true, revisao: revisaoBanco, hash, temBanco: !!Object.keys(db).length }));
+    return;
+  }
+
   // Endpoint de API para o Banco de Dados (sincronização do PC com o Celular do ADM via Cloudflare)
   if (pathname === '/api/db') {
     if (req.method === 'GET') {
       try {
         if (fs.existsSync(DATA_FILE)) {
-          const conteudo = fs.readFileSync(DATA_FILE, 'utf8');
+          const db = lerBanco();
+          const conteudo = JSON.stringify({ ...db, _revisao: revisaoBanco });
           enviarRespostaOtimizada(req, res, 200, {
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'no-cache'
@@ -918,15 +1045,24 @@ const server = http.createServer((req, res) => {
       req.on('end', () => {
         try {
           const dadosNovo = JSON.parse(corpo); // valida se é JSON válido
-          // Guarda o banco anterior para detectar vendas/alertas novos e disparar push
-          let dbAntes = null;
-          try {
-            if (fs.existsSync(DATA_FILE)) dbAntes = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-          } catch {}
-          fs.mkdirSync(DATA_DIR, { recursive: true });
-          const tmp = DATA_FILE + '.tmp';
-          fs.writeFileSync(tmp, corpo, 'utf8');
-          fs.renameSync(tmp, DATA_FILE);
+          // R3: o cliente envia a revisão-base que leu; se outro aparelho
+          // escreveu antes, rejeita com 409 + o dado atual (nunca descarta
+          // silenciosamente o trabalho do outro lado).
+          const revisaoBase = dadosNovo.revisaoBase != null ? Number(dadosNovo.revisaoBase) : null;
+          delete dadosNovo.revisaoBase;
+          delete dadosNovo._revisao;
+          const dbAntes = lerBanco();
+          if (revisaoBase != null && !Number.isNaN(revisaoBase) && revisaoBase !== revisaoBanco) {
+            res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({
+              ok: false,
+              erro: 'O banco foi atualizado por outro aparelho. Recarregue e refaça a ação.',
+              revisao: revisaoBanco,
+              dados: { ...dbAntes, _revisao: revisaoBanco }
+            }));
+            return;
+          }
+          escreverBanco(dadosNovo);
 
           // Venda nova no PC ou no celular, e alerta de estoque novo: push automático
           detectarEventosPush(dbAntes, dadosNovo);
@@ -945,7 +1081,7 @@ const server = http.createServer((req, res) => {
           }
 
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, timestamp: Date.now() }));
+          res.end(JSON.stringify({ ok: true, timestamp: Date.now(), revisao: revisaoBanco }));
         } catch (err) {
           res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, erro: err.message }));
@@ -1123,7 +1259,7 @@ const server = http.createServer((req, res) => {
           }
         }
 
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         const nomeLoja = db.config?.loja || 'ManosTech System';
         const urlLocal = `http://${ipLocal}:${PORT}/mobile.html`;
         const tunnelInfo = Tunnel.obterStatus();
@@ -1173,7 +1309,7 @@ const server = http.createServer((req, res) => {
 
   // Endpoints do Gerenciador de Aparelhos Conectados (Estilo WhatsApp)
   if (pathname === '/api/dispositivos/status') {
-    const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+    const db = lerBanco();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: true, status: 'online', loja: db.config?.loja || 'ManosTech System' }));
     return;
@@ -1260,7 +1396,7 @@ const server = http.createServer((req, res) => {
             nomePersonalizado: dados.nomePersonalizado || ''
           });
 
-          const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+          const db = lerBanco();
           const nomeLoja = db.config?.loja || 'ManosTech System';
 
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1371,7 +1507,7 @@ if (typeof DATA_FILE === 'string' && fs.existsSync(DATA_FILE)) {
             return;
           }
 
-          const db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+          const db = lerBanco();
           const arquivoPin = path.join(DATA_DIR, 'pin_recuperacao.json');
           const arquivoChave = path.join(DATA_DIR, 'chave_mestra.txt');
           if (!fs.existsSync(arquivoChave)) {
@@ -1459,7 +1595,7 @@ if (typeof DATA_FILE === 'string' && fs.existsSync(DATA_FILE)) {
             const func = db.funcionarios.find(f => f.usuario.toLowerCase() === usuario || (f.papel === 'admin' && f.usuario === infoPin.usuario));
             if (func) {
               func.senha = 'salt:hash-' + novaSenha;
-              fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+              escreverBanco(db);
               try { fs.unlinkSync(arquivoPin); } catch {}
 
               res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1486,7 +1622,7 @@ if (typeof DATA_FILE === 'string' && fs.existsSync(DATA_FILE)) {
             const func = db.funcionarios.find(f => f.usuario.toLowerCase() === usuario || f.papel === 'admin');
             if (func) {
               func.senha = 'salt:hash-' + novaSenha;
-              fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
+              escreverBanco(db);
 
               res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
               res.end(JSON.stringify({ ok: true, mensagem: 'Senha redefinida via Chave Mestra! Você já pode entrar.' }));
@@ -1554,10 +1690,10 @@ server.listen(PORT, '0.0.0.0', () => {
     Tunnel.iniciar(PORT);
     Tunnel.registrarListener((urlPublica) => {
       try {
-        const db = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+        const db = lerBanco();
         db.config = db.config || {};
         db.config.urlTunnel = `${urlPublica}/mobile.html`;
-        fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+        escreverBanco(db);
         console.log('[SERVER] urlTunnel sincronizado com pdv.json:', db.config.urlTunnel);
       } catch (e) {
         console.warn('[SERVER] Erro ao sincronizar urlTunnel:', e);

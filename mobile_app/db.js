@@ -19,7 +19,8 @@ const DB = (() => {
       { id: 'cat-comidas', nome: 'Alimentos & Refeições', ordem: 2 },
       { id: 'cat-sobremesas', nome: 'Sobremesas & Doces', ordem: 3 },
       { id: 'cat-servicos', nome: 'Serviços & Diversos', ordem: 4 },
-      { id: 'cat-outros', nome: 'Outros', ordem: 5 }
+      { id: 'cat-descartaveis', nome: 'Descartáveis & Insumos', ordem: 5 },
+      { id: 'cat-outros', nome: 'Outros', ordem: 6 }
     ],
     produtos: [],
     vendas: [],
@@ -107,6 +108,9 @@ const DB = (() => {
   function categorias() {
     if (!estado.categorias.some(c => c.id === 'cat-outros' || /outro/i.test(c.nome))) {
       estado.categorias.push({ id: 'cat-outros', nome: 'Outros', ordem: 99 });
+    }
+    if (!estado.categorias.some(c => c.id === 'cat-descartaveis' || /descart[aá]ve|insumo/i.test(c.nome))) {
+      estado.categorias.push({ id: 'cat-descartaveis', nome: 'Descartáveis & Insumos', ordem: 5 });
     }
     return [...estado.categorias].sort((a, b) => a.ordem - b.ordem);
   }
@@ -268,6 +272,11 @@ const DB = (() => {
   }
 
   function excluirFuncionario(fid) {
+    const alvo = estado.funcionarios.find(f => f.id === fid);
+    if (alvo && alvo.papel === 'admin') {
+      const outrosAdmins = estado.funcionarios.filter(f => f.id !== fid && f.papel === 'admin' && f.ativo !== false).length;
+      if (!outrosAdmins) throw new Error('Não é possível excluir o único administrador ativo.');
+    }
     const i = estado.funcionarios.findIndex(f => f.id === fid);
     if (i >= 0) estado.funcionarios.splice(i, 1);
     salvar(); alertar();
@@ -460,10 +469,15 @@ const DB = (() => {
   function produto(id) { return estado.produtos.find(p => p.id === id); }
 
   function salvarProduto(dados) {
+    const baseCategoriaId = (dados.categoriaId && estado.categorias.some(c => c.id === dados.categoriaId))
+      ? dados.categoriaId
+      : (categorias().find(c => c.id === 'cat-outros')?.id || estado.categorias[0]?.id);
     const base = {
       nome: (dados.nome || '').trim(),
       preco: arred(dados.preco || 0),
-      categoriaId: dados.categoriaId || estado.categorias[0]?.id,
+      categoriaId: (dados.categoriaId && estado.categorias.some(c => c.id === dados.categoriaId))
+        ? dados.categoriaId
+        : (categorias().find(c => c.id === 'cat-outros')?.id || estado.categorias[0]?.id),
       tipo: dados.tipo || 'produto',
       codigo: (dados.codigo || '').trim(),
       controlaEstoque: !!dados.controlaEstoque,
@@ -473,14 +487,33 @@ const DB = (() => {
       acessoRapido: !!dados.acessoRapido,
       opcoes: Array.isArray(dados.opcoes) ? dados.opcoes : null,
       // Campos Fiscais para Maquininha / NFC-e (Opção C)
-      ncm: (dados.ncm || '').trim().replace(/\D/g, '') || '22021000',
-      cfop: (dados.cfop || '').trim().replace(/\D/g, '') || '5102',
-      csosn: (dados.csosn || '').trim().replace(/\D/g, '') || '102',
+      // Sem NCM/CFOP/CSOSN informados, a sugestão segue a CATEGORIA do
+      // produto — nunca o padrão fixo de bebida (22021000/5102/102).
+      // O mesmo caminho vale para produto excluído que cair no padrão.
+      ...(() => {
+        const sugestaoPorCategoria = {
+          'cat-bebidas': { ncm: '22021000', cfop: '5102', csosn: '102' },
+          'cat-comidas': { ncm: '21069090', cfop: '5102', csosn: '102' },
+          'cat-sobremesas': { ncm: '18069000', cfop: '5102', csosn: '102' }
+        };
+        const sug = sugestaoPorCategoria[baseCategoriaId] || { ncm: '21069090', cfop: '5102', csosn: '102' };
+        return {
+          ncm: (dados.ncm || '').trim().replace(/\D/g, '') || sug.ncm,
+          cfop: (dados.cfop || '').trim().replace(/\D/g, '') || sug.cfop,
+          csosn: (dados.csosn || '').trim().replace(/\D/g, '') || sug.csosn
+        };
+      })(),
       unidadeTributavel: (dados.unidadeTributavel || 'UN').trim().toUpperCase(),
       // Alíquotas Individuais do Produto (opcional: se nulo, segue a tabela configurada da loja ou padrão SC)
       aliquotaFederal: (dados.aliquotaFederal !== null && dados.aliquotaFederal !== undefined && dados.aliquotaFederal !== '' && !isNaN(dados.aliquotaFederal)) ? Math.max(0, Number(dados.aliquotaFederal)) : null,
       aliquotaEstadual: (dados.aliquotaEstadual !== null && dados.aliquotaEstadual !== undefined && dados.aliquotaEstadual !== '' && !isNaN(dados.aliquotaEstadual)) ? Math.max(0, Number(dados.aliquotaEstadual)) : null
     };
+    // Preço de custo (NF-e): só entra quando informado. Sem ele no `dados`
+    // (ex.: formulário de produto, que não tem campo de custo), o custo
+    // existente é preservado — nunca apagado por um update.
+    if (dados.precoCusto != null && dados.precoCusto !== '' && !isNaN(dados.precoCusto)) {
+      base.precoCusto = arred(Math.max(0, Number(dados.precoCusto)));
+    }
     if (!base.nome) throw new Error('Informe o nome do produto.');
     if (!(base.preco > 0)) throw new Error('Informe um preço maior que zero.');
 
@@ -488,11 +521,16 @@ const DB = (() => {
       const p = produto(dados.id);
       if (!p) throw new Error('Produto não encontrado.');
       Object.assign(p, base);
+      verificarAlertasEstoque();
+      salvar(); alertar();
+      return p;
     } else {
-      estado.produtos.push({ id: id('prod'), ...base });
+      const novo = { id: id('prod'), ...base };
+      estado.produtos.push(novo);
+      verificarAlertasEstoque();
+      salvar(); alertar();
+      return novo;
     }
-    verificarAlertasEstoque();
-    salvar(); alertar();
   }
 
   function alternarAcessoRapido(pid) {
@@ -506,8 +544,13 @@ const DB = (() => {
   function produtoVaiParaCozinha(pid) {
     const p = produto(pid);
     if (!p) return false;
-    if (typeof p.vaiParaCozinha === 'boolean') return p.vaiParaCozinha;
-    return p.categoriaId === 'cat-pasteis' || /pastel/i.test(p.nome);
+    if (p.vaiParaCozinha === true) return true;
+    // O campo gravado é sempre booleano (salvarProduto grava false quando
+    // não informado), então um `false` não pode bloquear o fallback: pastel
+    // por nome do produto ou da categoria (inclusive categoria com id morto,
+    // ex. cat-pasteis de dados legados) sempre vai para a cozinha.
+    const cat = estado.categorias.find(c => c.id === p.categoriaId);
+    return (cat && /pastel/i.test(cat.nome)) || /pastel/i.test(p.nome);
   }
 
   function excluirProduto(pid) {
@@ -597,7 +640,7 @@ const DB = (() => {
       p.codigo = String(codigoBarras).trim();
     }
     if (custoUnitario && Number(custoUnitario) > 0) {
-      p.custo = Number(custoUnitario);
+      p.precoCusto = Number(custoUnitario);
     }
     estado.ajustes.push({
       id: id('aj'),
@@ -635,10 +678,16 @@ const DB = (() => {
   }
 
   /* --------- vendas --------- */
-  function registrarVenda({ itens, desconto, pagamento, recebido, operador, cliente, obsCozinha, dadosFiscais }) {
+  function registrarVenda({ itens, desconto, pagamento, recebido, operador, cliente, obsCozinha, dadosFiscais, pularBaixaEstoque }) {
     if (!itens.length) throw new Error('Carrinho vazio.');
     const cx = caixaAberto();
     if (!cx) throw new Error('Abra o caixa para vender.');
+    // Venda com recebido menor que o total não pode ser gravada.
+    const subtotalBruto = arred(itens.reduce((s, i) => s + i.preco * i.qtd, 0));
+    const totalPrevisto = arred(subtotalBruto - Math.min(desconto || 0, subtotalBruto));
+    if (recebido != null && arred(recebido) < totalPrevisto) {
+      throw new Error('Valor recebido menor que o total da venda.');
+    }
     const subtotal = arred(itens.reduce((s, i) => s + i.preco * i.qtd, 0));
     const desc = arred(Math.min(desconto || 0, subtotal));
     const total = arred(subtotal - desc);
@@ -676,6 +725,7 @@ const DB = (() => {
       venda.cAut = dadosFiscais.cAut;
       venda.nsu = dadosFiscais.nsu;
       venda.bandeira = dadosFiscais.bandeiraNome;
+      venda.bandeiraCodigo = dadosFiscais.bandeiraCodigo;
       venda.adquirente = dadosFiscais.adquirenteNome;
       venda.tributosAprox = dadosFiscais.tributosAprox;
       venda.dadosFiscais = dadosFiscais;
@@ -686,10 +736,14 @@ const DB = (() => {
     estado.config.dataUltimaComanda = dataDia;
     estado.config.ultimoNumeroComanda = numeroComanda;
 
-    itens.forEach(i => {
-      const p = produto(i.produtoId);
-      if (p && p.controlaEstoque) p.estoque = Math.max(0, p.estoque - i.qtd);
-    });
+    // Baixa de estoque: pulada quando o estoque já foi baixado no
+    // lançamento do pedido (fechamento de comanda — P2), para não baixar 2x.
+    if (!pularBaixaEstoque) {
+      itens.forEach(i => {
+        const p = produto(i.produtoId);
+        if (p && p.controlaEstoque) p.estoque = Math.max(0, p.estoque - i.qtd);
+      });
+    }
     verificarAlertasEstoque();
 
     salvar(); alertar();
@@ -702,8 +756,9 @@ const DB = (() => {
     if (dias === 'hoje') {
       inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
     } else {
-      inicio = new Date(agora.getTime() - Number(dias) * 86400000);
-      inicio.setHours(0, 0, 0, 0);
+      // N dias exatos: hoje + (N-1) dias anteriores, todos desde 00:00.
+      // (Antes: agora - N dias à meia-noite cobria N+1 dias.)
+      inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (Number(dias) - 1));
     }
     return estado.vendas.filter(v => new Date(v.data) >= inicio).sort((a, b) => new Date(b.data) - new Date(a.data));
   }
@@ -711,6 +766,13 @@ const DB = (() => {
   /* --------- lotes contábeis para contador --------- */
   function salvarLoteContabil(lote) {
     if (!estado.lotesContabeis) estado.lotesContabeis = [];
+    // Registra as vendas já exportadas para o lote não reexportá-las.
+    const idsExportados = Array.isArray(lote.vendaIds) ? lote.vendaIds : [];
+    const exportadoEm = new Date().toISOString();
+    idsExportados.forEach(vid => {
+      const v = (estado.vendas || []).find(x => x.id === vid);
+      if (v) { v.exportadoContabilidade = true; v.exportadoContabilidadeEm = exportadoEm; }
+    });
     const novoLote = {
       id: lote.id || id('lote'),
       geradoEm: new Date().toISOString(),
@@ -807,7 +869,7 @@ const DB = (() => {
         preco,
         qtd,
         obs: (it.obs || '').trim(),
-        vaiParaCozinha,
+        vaiParaCozinha: vaiCozinha,
         adicionadoEm: agoraIso,
         garcom: garcom || cmd.garcom
       };
@@ -851,6 +913,8 @@ const DB = (() => {
     if (!cmd) throw new Error('Comanda/Mesa não encontrada ou já encerrada.');
     if (!cmd.itens.length) throw new Error('Comanda sem itens.');
 
+    // O estoque já foi baixado 1x no lançamento do pedido (P2): a venda
+    // registra sem baixar de novo.
     const venda = registrarVenda({
       itens: cmd.itens.map(i => ({
         produtoId: i.produtoId,
@@ -865,8 +929,14 @@ const DB = (() => {
       operador: operador || cmd.garcom || 'Caixa',
       cliente: `Mesa ${cmd.mesa} (${cmd.garcom || 'Garçom'})`,
       obsCozinha: cmd.obs || '',
-      dadosFiscais
+      dadosFiscais,
+      pularBaixaEstoque: true
     });
+
+    // P4: o pedido da mesa sai da fila da cozinha ao fechar a conta.
+    if (estado.pedidosCozinhaFila) {
+      estado.pedidosCozinhaFila = estado.pedidosCozinhaFila.filter(p => p.comandaId !== cmd.id);
+    }
 
     cmd.status = 'fechada';
     cmd.fechadaEm = new Date().toISOString();
@@ -878,6 +948,25 @@ const DB = (() => {
     salvar();
     alertar();
     return { venda, comanda: cmd };
+  }
+
+  // Encerra a comanda quando a venda já foi registrada por outro caminho
+  // (ex.: "Fechar no Caixa" do PDV, que copia os itens para o carrinho e
+  // registra a venda no caixa): remove da lista de abertas e limpa a fila
+  // da cozinha, sem registrar outra venda nem baixar o estoque de novo.
+  function encerrarComandaAposVenda(comandaId, vendaId) {
+    const cmd = (estado.comandasAbertas || []).find(c => c.id === comandaId);
+    if (!cmd) return null;
+    cmd.status = 'fechada';
+    cmd.fechadaEm = new Date().toISOString();
+    if (vendaId) cmd.vendaId = vendaId;
+    const idx = estado.comandasAbertas.findIndex(c => c.id === cmd.id);
+    if (idx >= 0) estado.comandasAbertas.splice(idx, 1);
+    if (estado.pedidosCozinhaFila) {
+      estado.pedidosCozinhaFila = estado.pedidosCozinhaFila.filter(p => p.comandaId !== cmd.id);
+    }
+    salvar(); alertar();
+    return cmd;
   }
 
   function obterFilaCozinha(apenasNaoImpressos = false) {
@@ -907,7 +996,7 @@ const DB = (() => {
     categorias, nomeCategoria, salvarCategoria, excluirCategoria,
     funcionarios, funcionario, salvarFuncionario, excluirFuncionario, conferirLogin, trocarSenhaFuncionario,
     baterPontoGarcom, bloquearAcessoFuncionario, desbloquearAcessoFuncionario, garconsEmTurno,
-    comandasAbertas, comandaMesa, lancarPedidoGarcom, fecharComandaMesa, obterFilaCozinha, marcarCozinhaImpresso,
+    comandasAbertas, comandaMesa, lancarPedidoGarcom, fecharComandaMesa, encerrarComandaAposVenda, obterFilaCozinha, marcarCozinhaImpresso,
     caixaAberto, abrirCaixa, registrarMovimento, fecharCaixa, caixasFechados,
     vendasDoCaixa, resumoCaixa,
     registrarVenda, vendasNoPeriodo, exportar,

@@ -807,7 +807,7 @@ const DB = (() => {
         preco,
         qtd,
         obs: (it.obs || '').trim(),
-        vaiParaCozinha,
+        vaiParaCozinha: vaiCozinha,
         adicionadoEm: agoraIso,
         garcom: garcom || cmd.garcom
       };
