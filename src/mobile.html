@@ -912,7 +912,7 @@
 
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.34)</span>
+          <span>Atualizações (v2.5.35)</span>
         </button>
       </div>
 
@@ -950,7 +950,7 @@
             </div>
             <div id="qr-status-msg" style="font-size:12.5px;color:var(--tinta-suave);margin-bottom:12px;min-height:18px"></div>
             <button type="button" class="btn-acao" id="btn-ler-qrcode-mob" style="margin-top:0">
-              📷 Ler QR Code
+              Ler QR Code
             </button>
             <button type="button" class="btn-esqueci-link" id="btn-mostrar-login-manual" style="margin-top:14px;display:inline-block">
               Entrar com usuário e senha
@@ -1458,7 +1458,7 @@
         </div>
 
         <div id="mob-instrucao-final" style="font-size:11.5px;color:var(--tinta-3);font-weight:700">
-          ⚡ Ao concluir, o Android solicitará confirmação para instalar a atualização.
+          Ao concluir, o Android solicitará confirmação para instalar a atualização.
         </div>
       </div>
     </div>
@@ -1483,7 +1483,7 @@
         <!-- Identificação do Estabelecimento (Decreto 7.962/2013 / CDC Art. 31) -->
         <div style="background:var(--afundado);padding:10px 12px;border-radius:10px;border:1px solid var(--borda)">
           <div style="font-weight:800;color:var(--primaria-forte);font-size:11px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">
-            🏢 Identificação do Estabelecimento
+            Identificação do Estabelecimento
           </div>
           <div><b>Nome Comercial:</b> <span id="priv-nome-loja">ManosTech System</span></div>
           <div id="priv-razao-box"><b>Razão Social:</b> <span id="priv-razao-social">—</span></div>
@@ -1494,7 +1494,7 @@
 
         <!-- Minimização e LGPD -->
         <div>
-          <b style="color:var(--tinta)">🛡️ Princípio da Minimização (LGPD Art. 6º, III):</b>
+          <b style="color:var(--tinta)">Princípio da Minimização (LGPD Art. 6º, III):</b>
           <p style="margin:4px 0 0 0">
             Para o atendimento e pedidos nas mesas/quiosque, o sistema <b>não exige nem armazena dados pessoais</b> (como CPF, nome ou telefone). Os pedidos são vinculados unicamente ao número da comanda/mesa de consumo local.
           </p>
@@ -1502,7 +1502,7 @@
 
         <!-- Cookies e Armazenamento Local -->
         <div>
-          <b style="color:var(--tinta)">🍪 Armazenamento Local Estritamente Necessário (Guia ANPD):</b>
+          <b style="color:var(--tinta)">Armazenamento Local Estritamente Necessário (Guia ANPD):</b>
           <p style="margin:4px 0 0 0">
             Este aplicativo utiliza apenas memória local técnica (<code style="background:var(--afundado);padding:2px 4px;border-radius:4px">localStorage</code>) para manter a comanda ativa e preservar os itens adicionados ao carrinho durante sua permanência. Nenhum cookie de rastreamento publicitário ou de terceiros é utilizado.
           </p>
@@ -1510,7 +1510,7 @@
 
         <!-- Emissão Fiscal -->
         <div>
-          <b style="color:var(--tinta)">🧾 Emissão Fiscal & Transparência (Lei 12.741/2012):</b>
+          <b style="color:var(--tinta)">Emissão Fiscal & Transparência (Lei 12.741/2012):</b>
           <p style="margin:4px 0 0 0">
             A inclusão voluntária de CPF na nota fiscal atende exclusivamente ao Art. 7º, II da LGPD (cumprimento de obrigação legal tributária perante a SEFAZ). Os tributos aproximados federais e estaduais são calculados conforme a Lei da Transparência Fiscal.
           </p>
@@ -1518,7 +1518,7 @@
 
         <!-- Direitos do Titular -->
         <div>
-          <b style="color:var(--tinta)">⚖️ Direitos do Titular (LGPD Art. 18):</b>
+          <b style="color:var(--tinta)">Direitos do Titular (LGPD Art. 18):</b>
           <p style="margin:4px 0 0 0">
             Qualquer solicitação referente a dados de faturamento ou histórico pode ser exercida diretamente junto à gerência do quiosque ou pelos canais de contato informados.
           </p>
@@ -2974,7 +2974,7 @@
             const boxProgresso = document.getElementById('autoupdate-progresso-box');
 
             if (modal && badge && btnBaixar) {
-              badge.textContent = `v${VERSAO_LOCAL_APP} ➔ v${vRemota}`;
+              badge.textContent = `v${VERSAO_LOCAL_APP} → v${vRemota}`;
               if (notas && dados.notas) notas.textContent = dados.notas;
               if (btnFechar) btnFechar.onclick = () => { modal.style.display = 'none'; };
               if (boxBotoes) boxBotoes.style.display = 'flex';
@@ -3048,7 +3048,7 @@
               txtFase.textContent = 'Pronto!';
               txtFase.style.color = '#22c55e';
             }
-            if (txtTitulo) txtTitulo.textContent = '✅ Download Concluído!';
+            if (txtTitulo) txtTitulo.textContent = 'Download Concluído!';
             if (txtBytes) txtBytes.textContent = 'Iniciando instalação no Android...';
             if (instrucao) {
               instrucao.innerHTML = `
@@ -3182,17 +3182,17 @@
         if (!txt || !pulso) return;
 
         if (status === 'pc') {
-          txt.textContent = '🟢 PC Conectado';
+          txt.textContent = 'PC Conectado';
           txt.title = 'Sincronizado em tempo real com o computador da loja';
           pulso.style.background = '#22c55e';
           pulso.style.boxShadow = '0 0 8px #22c55e';
         } else if (status === 'nuvem') {
-          txt.textContent = '☁️ Nuvem (PC Desligado)';
+          txt.textContent = 'Nuvem (PC Desligado)';
           txt.title = 'Computador da loja desligado. Operando sincronizado via Nuvem Cloudflare.';
           pulso.style.background = '#00d2ff';
           pulso.style.boxShadow = '0 0 8px #00d2ff';
         } else if (status === 'offline') {
-          txt.textContent = '⚡ Modo Offline';
+          txt.textContent = 'Modo Offline';
           txt.title = 'Sem conexão com o PC ou internet. Operando 100% com dados locais no aparelho.';
           pulso.style.background = '#f59e0b';
           pulso.style.boxShadow = '0 0 8px #f59e0b';

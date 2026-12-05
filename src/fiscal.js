@@ -543,12 +543,16 @@ const Fiscal = (() => {
     }
 
     // 2. Procura padrões na descrição do produto:
-    // Ex.: "FD C/ 12", "CX COM 24", "PACK C/6", "FARDO C/ 12 UN", "C/12", "X 12", "12UN"
+    // Ex.: "FD C/ 12", "CX COM 24", "PACK C/6", "FARDO C/ 12 UN", "C/12", "12 LATAS".
+    // O conector (C/, COM, *, X) SÓ vale quando vem junto de uma palavra de
+    // embalagem (FD/FARDO/CX/CAIXA/PACK/PCT/PACOTE): "PASTEL COM 2 QUEIJOS"
+    // ou "BISCOITO COM 3 CAMADAS" não são fardos — o "COM 2" sozinho
+    // dobrava o estoque e cortava o custo pela metade.
     const desc = String(xProd || '').toUpperCase();
     const padroes = [
-      /(?:FD|FARDO|CX|CAIXA|PACK|PCT|PACOTE)?\s*(?:C\/|COM|\*|X)\s*(\d+)/i,
-      /\b(\d+)\s*(?:UN|UNID|GARR|LATAS|LATA|PCT)\b/i,
-      /\bC(\d+)\b/i
+      /(?:FD|FARDO|CX|CAIXA|PACK|PCT|PACOTE)\s*(?:C\/|COM|\*|X)\s*(\d+)/i,
+      /\bC\/\s*(\d+)/i,
+      /\b(\d+)\s*(?:UN|UNID|GARR|LATAS|LATA|PCT)\b/i
     ];
 
     for (const regex of padroes) {
@@ -607,6 +611,10 @@ const Fiscal = (() => {
         const vUnTrib = Number(prod.querySelector('vUnTrib')?.textContent || 0);
 
         const fator = deduzirFator(xProd, uCom, qCom, uTrib, qTrib);
+        // Fardo/caixa sem contagem: uCom de embalagem e nenhum fator
+        // deduzido (nem qTrib, nem descrição). Não assumir 1 em silêncio:
+        // o modal de conferência pede o fator antes de importar.
+        const fatorIncerto = fator === 1 && /^(FD|FARDO|CX|CAIXA|PCT|PACOTE|PACK)$/.test(uCom);
         const qtdFinal = typeof DB !== 'undefined' && DB.arred ? DB.arred(qCom * fator) : (Math.round(qCom * fator * 100) / 100);
         const custoUnitario = qtdFinal > 0 ? (typeof DB !== 'undefined' && DB.arred ? DB.arred(vProd / qtdFinal) : (Math.round(vProd / qtdFinal * 100) / 100)) : vUnCom;
 
@@ -623,6 +631,7 @@ const Fiscal = (() => {
           uTrib,
           qTrib,
           fator,
+          fatorIncerto,
           qtdFinal,
           custoUnitario
         };
@@ -647,6 +656,10 @@ const Fiscal = (() => {
   function encontrarProdutoCorrespondente(itemXml, listaProdutos) {
     if (!listaProdutos || !listaProdutos.length) return null;
 
+    const normalizar = (t) => String(t || '').toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
+
     // 1. Por código de barras (EAN)
     if (itemXml.cEAN) {
       const matchEan = listaProdutos.find(p => p.codigo && p.codigo.trim() === itemXml.cEAN.trim());
@@ -659,10 +672,20 @@ const Fiscal = (() => {
       if (matchCod) return matchCod;
     }
 
-    // 3. Por similaridade de palavras-chave no nome
-    const nomeXmlLimpo = itemXml.xProd.toLowerCase()
-      .replace(/[^\w\s]/g, ' ')
-      .replace(/\b(fd|fardo|cx|caixa|pack|pct|un|com|c|\d+ml|\d+l|\d+g)\b/g, ' ')
+    // 3. Por nome exato (ignorando acentos e pontuação): "GUARANA ANTARCTICA"
+    // casa com "Guaraná Antarctica" mesmo com o acento diferente.
+    const nomeXmlNorm = normalizar(itemXml.xProd);
+    if (nomeXmlNorm) {
+      const exato = listaProdutos.find(p => normalizar(p.nome) === nomeXmlNorm);
+      if (exato) return exato;
+    }
+
+    // 4. Por similaridade de palavras-chave no nome
+    // Remove marcadores de embalagem e tamanhos ("1KG", "350ML", "2L",
+    // "C/12") para comparar só as palavras que identificam o produto.
+    const nomeXmlLimpo = nomeXmlNorm
+      .replace(/\b\d+[\d.,]*\s*(?:kg|g|mg|ml|l|un|und)\b/g, ' ')
+      .replace(/\b(fd|fardo|cx|caixa|pack|pct|un|com|c)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -671,9 +694,10 @@ const Fiscal = (() => {
 
     let melhor = null;
     let maxAcertos = 0;
+    let empatados = 0;
 
     for (const p of listaProdutos) {
-      const nomeP = p.nome.toLowerCase();
+      const nomeP = normalizar(p.nome);
       let acertos = 0;
       for (const termo of palavras) {
         if (nomeP.includes(termo)) acertos++;
@@ -681,9 +705,20 @@ const Fiscal = (() => {
       if (acertos > maxAcertos && acertos >= 2) {
         maxAcertos = acertos;
         melhor = p;
+        empatados = 1;
+      } else if (acertos === maxAcertos && acertos >= 2) {
+        empatados++;
       }
     }
 
+    // Empate (ex.: "COCA-COLA" casa igual com "Coca-Cola" e "Coca-Cola Zero"):
+    // não adivinhar — o usuário vincula manualmente no modal. Vincular no
+    // produto errado jogava o estoque no item errado.
+    if (empatados > 1) return null;
+    // Proporção mínima: "REFRIGERANTE GUARANÁ ANTARCTICA PET 2L" casa
+    // "refrigerante"+"pet" com a Coca-Cola (2 de 4 palavras) — mas a marca
+    // diverge. Sem maioria dos termos, não vincular por nome.
+    if (!melhor || maxAcertos / palavras.length < 0.6) return null;
     return melhor;
   }
 
@@ -692,30 +727,42 @@ const Fiscal = (() => {
     const desc = String(xProd || '').toLowerCase();
     const codNcm = String(ncm || '').trim();
 
+    // Busca por id estável primeiro (sobrevive a renomeação da categoria
+    // pelo usuário) e só depois por nome exibido.
+    const porId = (id) => categoriasDisponiveis.find(c => c.id === id);
+    const porNome = (re) => categoriasDisponiveis.find(c => re.test(c.nome));
+
+    // Nome de sobremesa/doce vale mais que NCM genérico de alimento:
+    // "LEITE CONDENSADO" (NCM 0402) e "BOLO DE CHOCOLATE" (NCM 1905)
+    // são doces, não "Alimentos & Refeições".
+    const isSobremesaNome = /\b(chocolate|bombom|sorvete|picol[eé]|a[cç]a[ií]|bala|chiclete|pirulito|doce|sobremesa|torta|bolo|pudim|leite condensado|nutella|creme de avel[aã]|bis|kitkat)\b/i.test(desc);
+
     // 1. Padrões de Bebidas (NCM capítulo 22 ou palavras-chave)
+    // "gelo" fora da lista: gelo não é bebida (NCM 2201 segue valendo).
     const isBebida = codNcm.startsWith('22') ||
-      /\b(cerveja|chopp|chop|refrigerante|refri|coca|fanta|sprite|guaran[aá]|pepsi|suco|nectar|água|agua|ice|energ[eé]tico|red bull|monster|vodka|gin|vinho|whisky|whiskey|rum|campari|cacha[cç]a|tequila|licor|espumante|gelo|t[oó]nica|corona|brahma|heineken|amstel|skol|antarctica|budweiser|stella)\b/i.test(desc);
+      /\b(cerveja|chopp|chop|refrigerante|refri|coca|fanta|sprite|guaran[aá]|pepsi|suco|nectar|água|agua|ice|energ[eé]tico|red bull|monster|vodka|gin|vinho|whisky|whiskey|rum|campari|cacha[cç]a|tequila|licor|espumante|t[oó]nica|corona|brahma|heineken|amstel|skol|antarctica|budweiser|stella)\b/i.test(desc);
 
     // 2. Padrões de Alimentos / Cozinha / Refeições (NCM 02, 04, 16, 19, 20, 21)
     const isAlimento = /^(02|04|16|19|20|21)/.test(codNcm) ||
       /\b(pastel|lanche|burguer|burger|batata|frango|carne|picanha|calabresa|queijo|mussarela|presunto|bacon|p[aã]o|salgado|coxinha|kibe|esfiha|molho|ketchup|maionese|mostarda|arroz|feij[aã]o|massa|macarr[aã]o|pizza|por[cç][aã]o|peixe|camar[aã]o|til[aá]pia|azeite|[oó]leo|farofa|salada|tomate|cebola|alface)\b/i.test(desc);
 
     // 3. Padrões de Sobremesas / Doces (NCM 17, 18)
-    const isSobremesa = /^(17|18)/.test(codNcm) ||
-      /\b(chocolate|bombom|sorvete|picol[eé]|a[cç]a[ií]|bala|chiclete|pirulito|doce|sobremesa|torta|bolo|pudim|leite condensado|nutella|creme de avel[aã]|bis|kitkat)\b/i.test(desc);
+    const isSobremesa = /^(17|18)/.test(codNcm) || isSobremesaNome;
 
     // 4. Insumos / Descartáveis / Limpeza
     const isInsumo = /\b(copo|guardanapo|prato|bobina|sacola|embalagem|detergente|desinfetante|sab[aã]o|papel toalha|filme pvc|papel alum[ií]nio|canudo)\b/i.test(desc);
 
     let targetCat = null;
-    if (isBebida) {
-      targetCat = categoriasDisponiveis.find(c => /bebida/i.test(c.nome));
+    if (isSobremesaNome) {
+      targetCat = porId('cat-sobremesas') || porNome(/sobremesa|doce/i);
+    } else if (isBebida) {
+      targetCat = porId('cat-bebidas') || porNome(/bebida/i);
     } else if (isAlimento) {
-      targetCat = categoriasDisponiveis.find(c => /aliment|lanche|refei|cozinha|comida|por[cç]/i.test(c.nome));
+      targetCat = porId('cat-comidas') || porNome(/aliment|lanche|refei|cozinha|comida|por[cç]/i);
     } else if (isSobremesa) {
-      targetCat = categoriasDisponiveis.find(c => /sobremesa|doce/i.test(c.nome));
+      targetCat = porId('cat-sobremesas') || porNome(/sobremesa|doce/i);
     } else if (isInsumo) {
-      targetCat = categoriasDisponiveis.find(c => /insumo|descart[aá]ve|limpeza/i.test(c.nome));
+      targetCat = porId('cat-descartaveis') || porNome(/insumo|descart[aá]ve|limpeza/i);
     }
 
     if (targetCat) return targetCat.id;
