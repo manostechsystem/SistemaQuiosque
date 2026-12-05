@@ -125,88 +125,44 @@ ipcMain.handle('db:salvar', (_e, dados) => {
 });
 
 ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impressora }) => {
-  // AUDITORIA 2.5.34 — o que estava errado nas versões 2.5.30–2.5.33:
-  // A impressão usava uma BrowserWindow SEPARADA (oculta, fora da tela ou
-  // num canto). Janela separada não é pintada de forma confiável pelo
-  // Windows (a de fora da tela era até puxada para o canto esquerdo e
-  // aparecia como uma "caixinha" sem imprimir nada), e a impressão
-  // silenciosa com deviceName falhava sem nenhuma retaguarda útil.
-  // Agora o cupom é renderizado numa WebContentsView DENTRO da janela
-  // principal do app (que está visível e pintada), sem nenhuma janela
-  // separada — nada de caixinha, nada de diálogo aparecendo do nada.
-  // E a impressão tenta, em ordem: (1) silenciosa na impressora salva,
-  // (2) silenciosa na impressora padrão do Windows, (3) com a janela de
-  // escolha (o caminho que funcionava na 2.5.29). Alguma delas imprime.
-  const { WebContentsView } = require('electron');
-  const mainWin = BrowserWindow.getAllWindows()[0];
-  let view = null;
-  let janela = null;
-  let wc = null;
+  // 2.5.39 — RESTAURA O MECANISMO DA 2.5.30, que o usuário confirma que
+  // funcionava. A 2.5.34 trocou por WebContentsView dentro da janela
+  // principal + espera de pintura, e a impressão parou de sair (papel
+  // avança um pouco e nada é impresso). O mecanismo da 2.5.30 é uma
+  // BrowserWindow separada e oculta: carrega o HTML e imprime direto.
+  // Se a silenciosa falhar, cai para a janela de escolha (caminho da 2.5.29).
+  const larguraFinal = Number(larguraMm) || 80;
+  const janela = new BrowserWindow({
+    show: false,
+    width: Math.round(larguraFinal * 3.78) + 40,
+    height: 600,
+    webPreferences: { contextIsolation: true }
+  });
   try {
-    if (mainWin && mainWin.contentView && typeof WebContentsView === 'function') {
-      view = new WebContentsView({ webPreferences: { contextIsolation: true } });
-      mainWin.contentView.addChildView(view);
-      view.setBounds({ x: 0, y: 0, width: 360, height: 520 });
-      wc = view.webContents;
-    } else {
-      // Sem janela principal (não deveria acontecer): janela oculta antiga.
-      janela = new BrowserWindow({
-        show: false, width: 360, height: 520, skipTaskbar: true,
-        webPreferences: { contextIsolation: true }
-      });
-      wc = janela.webContents;
+    await janela.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    const opcoes = {
+      silent: !!silencioso,
+      printBackground: true,
+      margins: { marginType: 'none' }
+    };
+    if (impressora && typeof impressora === 'string' && impressora.trim() && impressora !== 'padrao' && impressora !== 'mesma') {
+      opcoes.deviceName = impressora.trim();
     }
-    await wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    try { await wc.executeJavaScript('document.fonts ? document.fonts.ready : 0'); } catch {}
-    // 2.5.38 — ESPERAR A PINTURA REAL ANTES DE IMPRIMIR.
-    // O loadURL resolve no evento "load", mas isso NÃO garante que a página
-    // foi pintada. Imprimir antes da pintura manda um trabalho em branco
-    // para a impressora: o papel avança um pouco e para, sem imprimir nada
-    // (o sintoma das versões 2.5.30–2.5.33, que voltou agora). O temporizador
-    // fixo de 300 ms da 2.5.34 era uma aposta, não uma garantia — na máquina
-    // do usuário o quadro não estava pronto nesse tempo.
-    // 1) requestAnimationFrame duplo: garante que o renderizador compôs ao
-    //    menos um quadro com o conteúdo do cupom.
-    // 2) capturePage: força o compositor a entregar esse quadro.
-    // Os tetos evitam travar o teste se o rAF não disparar (janela sem foco).
-    // Isso vale para as 3 tentativas (salva, padrão e janela de escolha):
-    // sem pintura, até a janela de escolha imprimiria em branco.
-    try {
-      await Promise.race([
-        wc.executeJavaScript('new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() => res(true))))'),
-        new Promise(res => setTimeout(() => res(false), 3000))
-      ]);
-    } catch {}
-    try {
-      await Promise.race([
-        wc.capturePage(),
-        new Promise(res => setTimeout(() => res(null), 2000))
-      ]);
-    } catch {}
-    await new Promise(r => setTimeout(r, 150));
     const imprimirUmaVez = (opts) => new Promise(resolve => {
-      wc.print(opts, (sucesso, failureReason) => {
-        if (!sucesso && failureReason) console.warn('Falha na impressão:', failureReason);
-        resolve(!!sucesso);
-      });
+      janela.webContents.print(
+        opts,
+        (sucesso, failureReason) => {
+          if (!sucesso && failureReason) {
+            console.warn('Falha na impressão:', failureReason);
+          }
+          resolve(!!sucesso);
+        }
+      );
     });
-    const baseOpts = { printBackground: true, margins: { marginType: 'none' } };
-    const nomeImpressora = (impressora && typeof impressora === 'string' && impressora.trim() && impressora !== 'padrao' && impressora !== 'mesma')
-      ? impressora.trim() : '';
-    let ok = false;
-    // 1) Silenciosa na impressora salva.
-    if (silencioso && nomeImpressora) {
-      ok = await imprimirUmaVez({ ...baseOpts, silent: true, deviceName: nomeImpressora });
-    }
-    // 2) Silenciosa na impressora padrão do Windows (sem deviceName).
-    if (!ok && silencioso) {
-      console.warn('Impressão silenciosa na impressora salva falhou, tentando na padrão do Windows.');
-      ok = await imprimirUmaVez({ ...baseOpts, silent: true });
-    }
-    // 3) Com a janela de escolha (o caminho que funcionava na 2.5.29).
+    let ok = await imprimirUmaVez(opcoes);
     if (!ok) {
       console.warn('Impressão silenciosa falhou, abrindo a janela de escolha da impressora.');
-      ok = await imprimirUmaVez({ ...baseOpts, silent: false });
+      ok = await imprimirUmaVez({ silent: false, printBackground: true, margins: { marginType: 'none' } });
     }
     if (!ok) console.warn('Impressão não concluída (impressora indisponível?)');
     return ok;
@@ -214,11 +170,7 @@ ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impre
     console.error('Falha ao imprimir:', err);
     return false;
   } finally {
-    try {
-      if (view && mainWin && mainWin.contentView) mainWin.contentView.removeChildView(view);
-      if (view && !view.webContents.isDestroyed()) view.webContents.destroy();
-    } catch {}
-    if (janela && !janela.isDestroyed()) janela.destroy();
+    setTimeout(() => { if (!janela.isDestroyed()) janela.destroy(); }, 1000);
   }
 });
 
