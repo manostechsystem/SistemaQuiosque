@@ -1167,6 +1167,26 @@
 
         $('#lbl-status-rede').innerHTML = '🟡 Buscando 4G...';
 
+        // Túnel fixo do quiosque (vale no 4G e no APK): tenta primeiro ele,
+        // antes do tunnel_active.json (que só muda quando o túnel é recriado).
+        const TUNEL_FIXO = 'https://quiosque.manostech-system.com.br';
+        try {
+          for (let tentativa = 1; tentativa <= 2; tentativa++) {
+            try {
+              const ctrlF = new AbortController();
+              const timerF = setTimeout(() => ctrlF.abort(), 4000);
+              const testeFixo = await fetch(`${TUNEL_FIXO}/api/garcom/cardapio`, { mode: 'cors', signal: ctrlF.signal });
+              clearTimeout(timerF);
+              if (testeFixo.ok) {
+                console.log('[4G TUNNEL] Redirecionando garçom para o túnel fixo:', TUNEL_FIXO);
+                window.location.replace(`${TUNEL_FIXO}/garcom.html${window.location.search}`);
+                return;
+              }
+            } catch {}
+            if (tentativa === 1) await new Promise(r => setTimeout(r, 1000));
+          }
+        } catch {}
+
         try {
           const respGh = await fetch(`https://raw.githubusercontent.com/manostechsystem/SistemaQuiosque/main/tunnel_active.json?t=${Date.now()}`);
           if (respGh.ok) {

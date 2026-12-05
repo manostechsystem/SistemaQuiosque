@@ -128,19 +128,29 @@ ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impre
   const larguraFinal = Number(larguraMm) || 80;
   const janela = new BrowserWindow({
     show: false,
+    x: -10000,
+    y: -10000,
     width: Math.round(larguraFinal * 3.78) + 40,
     height: 600,
+    skipTaskbar: true,
     webPreferences: { contextIsolation: true }
   });
   try {
     await janela.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    // A impressão silenciosa disparava antes de a página terminar de montar
-    // o layout e saía em branco (o papel só avançava um pouco e parava). Com
-    // a janela de escolha (2.5.29) isso não aparecia, porque o diálogo dava
-    // tempo de a página ficar pronta. Espera as fontes e dá um respiro para
-    // o renderizador pintar antes de imprimir.
+    // A impressão silenciosa numa janela que nunca foi mostrada sai em branco:
+    // o renderizador não pinta a página e o trabalho chega vazio na
+    // impressora (o papel só avança um pouco e para). O respiro de 400 ms da
+    // 2.5.31 não adiantou porque a janela oculta nunca pinta, por mais que
+    // espere. Mostrar a janela fora da tela faz ela pintar sem o usuário ver
+    // nada (nem na barra de tarefas).
+    janela.show();
+    await new Promise(resolve => {
+      let pronto = false;
+      const fim = () => { if (!pronto) { pronto = true; resolve(); } };
+      janela.once('ready-to-show', fim);
+      setTimeout(fim, 800); // segurança: não trava se o evento não vier
+    });
     try { await janela.webContents.executeJavaScript('document.fonts ? document.fonts.ready : 0'); } catch {}
-    await new Promise(r => setTimeout(r, 400));
     const opcoes = {
       silent: !!silencioso,
       printBackground: true,
