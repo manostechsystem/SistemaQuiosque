@@ -1,5 +1,5 @@
 // Service Worker do ManosTech System — Offline PWA Engine & Push Notifications
-const CACHE_NAME = 'manostech-pwa-v2.5.1';
+const CACHE_NAME = 'manostech-pwa-v2.5.28';
 const ASSETS_STATICOS = [
   './',
   'mobile.html',
@@ -113,6 +113,32 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
+// Push real (Web Push / VAPID): chega mesmo com o PWA fechado — o servidor
+// do PC envia para o push service (Google/Apple) e o sistema operacional exibe
+self.addEventListener('push', (e) => {
+  let dados = {};
+  try {
+    dados = e.data ? e.data.json() : {};
+  } catch {
+    dados = { corpo: e.data ? e.data.text() : '' };
+  }
+  const titulo = dados.titulo || 'ManosTech System';
+  const opcoes = {
+    body: dados.corpo || '',
+    icon: 'assets/manostech-icon.png',
+    badge: 'assets/manostech-icon.png',
+    tag: dados.tag || 'push-' + Date.now(),
+    renotify: true,
+    vibrate: [250, 100, 250, 100, 250],
+    requireInteraction: false,
+    data: { url: dados.url || 'mobile.html' }
+  };
+
+  e.waitUntil(
+    self.registration.showNotification(titulo, opcoes)
+  );
+});
+
 // Recebe ordens da aplicação para disparar notificações no sistema operacional / tela de bloqueio
 self.addEventListener('message', (e) => {
   if (e.data && e.data.type === 'NOTIFICAR') {
@@ -137,6 +163,7 @@ self.addEventListener('message', (e) => {
 // Clique na notificação abre ou foca no app mobile
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const destino = (e.notification.data && e.notification.data.url) || 'mobile.html';
   e.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
@@ -145,7 +172,7 @@ self.addEventListener('notificationclick', (e) => {
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow('mobile.html');
+        return clients.openWindow(destino);
       }
     })
   );

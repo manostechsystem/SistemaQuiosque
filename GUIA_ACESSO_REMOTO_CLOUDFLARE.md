@@ -148,3 +148,25 @@ Feche e abra o programa. O QR na tela do PC passa a mostrar o endereço fixo, e 
 ### E se o túnel fixo não estiver configurado?
 
 O programa continua funcionando como antes (túnel automático + publicação do endereço no GitHub), com as melhorias de reconexão da v2.5.27. O `iniciar_tunnel_cloudflare.bat` continua existindo como alternativa manual, mas não é mais necessário para o aplicativo: o programa sobe o próprio túnel ao abrir.
+
+---
+
+## 6. Notificações push no iPhone (a partir da v2.5.28): venda e estoque baixo com o app fechado
+
+A partir da v2.5.28 o celular recebe **push de verdade**: quando sai uma venda ou um produto atinge o estoque mínimo, o próprio PC envia a notificação — ela chega mesmo com o aplicativo fechado ou com a tela bloqueada. Não usa nenhum serviço pago: o PC é o servidor de push.
+
+**Requisitos no iPhone:**
+- iOS 16.4 ou mais novo.
+- O aplicativo instalado na tela de início (PWA) — ver seção 3. Abrir o endereço no Safari sem instalar **não recebe push**.
+- O PC do quiosque **ligado e com o programa aberto**: é ele quem envia o push. Com o PC desligado, nada chega (o aplicativo continua funcionando offline, mas sem push).
+
+**Como ativar (uma vez, no iPhone):**
+1. Abra o aplicativo e vá em **Configurações → Notificações com Tela Bloqueada**.
+2. Toque em **Ativar notificações** e aceite a permissão que o iPhone pedir (o pedido só pode aparecer depois do seu toque — é regra da Apple).
+3. O status passa a mostrar **"Ativada — chega mesmo com o app fechado"**.
+
+**Para testar:** com o push ativado, toque em **Testar Notificação na Tela de Bloqueio** — a notificação de teste é enviada pelo PC e chega pelo sistema, como uma venda de verdade. Depois, feche o aplicativo e faça uma venda no PC: a notificação **"Nova venda — R$ X"** aparece na tela bloqueada.
+
+**Se parar de chegar:** confira se o PC está ligado, se o aplicativo ainda mostra o push como "Ativada" e se a permissão continua liberada em **Ajustes do iPhone → ManosTech System → Notificações**. Desinstalar o aplicativo ou revogar a permissão cancela a inscrição sozinho — basta tocar em **Ativar notificações** de novo.
+
+**Privacidade:** as chaves que identificam o quiosque (VAPID) são geradas no próprio PC na primeira execução e ficam guardadas só nele (`dados/vapid.json`, junto do banco de dados). Nenhuma chave é enviada para o repositório nem para terceiros.

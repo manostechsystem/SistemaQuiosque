@@ -23,6 +23,12 @@ tunnel_token.txt
 tunnel_url_fixa.txt
 dados/tunnel_token.txt
 dados/tunnel_url_fixa.txt
+
+# Push notifications (Web Push / VAPID) — SEGREDO, nunca versionar
+# As chaves são geradas na primeira execução do programa; sem elas não há push.
+dados/vapid.json
+dados/push-subscriptions.json
+dados/push-estado.json
 *.log
 
 # Variaveis de ambiente
