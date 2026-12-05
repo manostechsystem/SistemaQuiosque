@@ -372,7 +372,17 @@ const Printer = (() => {
     return montarCupom(venda, config, fiscalData);
   }
 
-  async function imprimir(html, config, destino = 'caixa') {
+  // Quantas vias da comanda da cozinha: com impressora própria da cozinha,
+  // 1 via; com uma só impressora (sem cozinha separada, 'mesma' ou o mesmo
+  // nome da do caixa), 2 vias na mesma impressora.
+  function viasCozinha(config) {
+    const impCoz = ((config || {}).impressoraCozinha || '').trim();
+    const impCaixa = ((config || {}).impressoraCaixa || '').trim();
+    if (!impCoz || impCoz === 'mesma' || impCoz === impCaixa) return 2;
+    return 1;
+  }
+
+  async function imprimir(html, config, destino = 'caixa', copias = 1) {
     let impressora = (config.impressoraCaixa || '').trim();
 
     if (destino === 'cozinha') {
@@ -389,13 +399,19 @@ const Printer = (() => {
     // Se já há uma impressora salva, imprime direto nela sem abrir a janela
     // de escolha toda vez. Sem impressora salva, abre a janela para escolher.
     const silencioso = !!config.impressoraSilenciosa || !!impressora;
+    const n = Math.max(1, Number(copias) || 1);
     try {
-      return await window.pdv.imprimirCupom(html, largura, silencioso, impressora);
+      let ok = true;
+      for (let i = 0; i < n; i++) {
+        const uma = await window.pdv.imprimirCupom(html, largura, silencioso, impressora);
+        if (!uma) ok = false;
+      }
+      return ok;
     } catch (err) {
       console.error(err);
       return false;
     }
   }
 
-  return { imprimir, montarCupom, montarDanfeNfce, montarComandaCozinha, montarFechamento, montarTeste, PAGAMENTOS };
+  return { imprimir, viasCozinha, montarCupom, montarDanfeNfce, montarComandaCozinha, montarFechamento, montarTeste, PAGAMENTOS };
 })();

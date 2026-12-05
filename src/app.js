@@ -670,10 +670,13 @@ const App = (() => {
         });
         Printer.imprimir(cupom, cfg(), 'caixa').then(async okCaixa => {
           let okCozinha = null;
+          let viasCozinha = 1;
           // 2. Se houver itens de cozinha e comanda ativa, imprime na impressora da cozinha
           if (itensCozinha.length > 0 && cfg().cozinhaAtiva !== false) {
             const comanda = Printer.montarComandaCozinha(venda, itensCozinha, cfg());
-            okCozinha = await Printer.imprimir(comanda, cfg(), 'cozinha');
+            // Uma só impressora: a comanda sai na mesma impressora do cupom, em 2 vias
+            viasCozinha = Printer.viasCozinha(cfg());
+            okCozinha = await Printer.imprimir(comanda, cfg(), 'cozinha', viasCozinha);
           }
 
           confirmando = false; // Reset flag after printing
@@ -681,7 +684,9 @@ const App = (() => {
           const numComTxt = `Pedido #${DB.numeroComanda(venda.numeroComanda || venda.numero)}`;
           if (itensCozinha.length > 0 && cfg().cozinhaAtiva !== false) {
             if (okCaixa && okCozinha) {
-              UI.toast(`${numComTxt} concluída: impresso no Caixa e na Cozinha.`);
+              UI.toast(viasCozinha === 2
+                ? `${numComTxt} concluída: cupom + comanda (2 vias) na mesma impressora.`
+                : `${numComTxt} concluída: impresso no Caixa e na Cozinha.`);
             } else if (okCaixa && !okCozinha) {
               UI.toast(`${numComTxt} finalizada, mas Falha na impressora da Cozinha`, 'erro');
             } else if (!okCaixa && okCozinha) {
@@ -1251,7 +1256,7 @@ const App = (() => {
       const itensCoz = (v.itens || []).filter(i => i.vaiParaCozinha ?? DB.produtoVaiParaCozinha(i.produtoId));
       if (!itensCoz.length) return;
       const comanda = Printer.montarComandaCozinha(v, itensCoz, cfg());
-      Printer.imprimir(comanda, cfg(), 'cozinha').then(ok => {
+      Printer.imprimir(comanda, cfg(), 'cozinha', Printer.viasCozinha(cfg())).then(ok => {
         UI.toast(ok ? `Pedido da cozinha #${DB.numeroComanda(v.numeroComanda || v.numero)} reimpresso` : 'Impressão não concluída', ok ? 'ok' : 'erro');
       });
     });
@@ -5086,7 +5091,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
               data: new Date().toISOString()
             };
             const comandaTexto = Printer.montarComandaCozinha(vendaFicticia, grp.itens, cfg());
-            await Printer.imprimir(comandaTexto, cfg(), 'cozinha');
+            await Printer.imprimir(comandaTexto, cfg(), 'cozinha', Printer.viasCozinha(cfg()));
             DB.marcarCozinhaImpresso(grp.ids);
             SomAlerta.tocar('sirene_oficial');
             UI.toast(`🛎️ Pedido da Mesa ${grp.mesa} enviado à Cozinha pelo Garçom ${grp.garcom}!`);
