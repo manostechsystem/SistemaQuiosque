@@ -19,7 +19,8 @@ const DB = (() => {
       { id: 'cat-comidas', nome: 'Alimentos & Refeições', ordem: 2 },
       { id: 'cat-sobremesas', nome: 'Sobremesas & Doces', ordem: 3 },
       { id: 'cat-servicos', nome: 'Serviços & Diversos', ordem: 4 },
-      { id: 'cat-outros', nome: 'Outros', ordem: 5 }
+      { id: 'cat-descartaveis', nome: 'Descartáveis & Insumos', ordem: 5 },
+      { id: 'cat-outros', nome: 'Outros', ordem: 6 }
     ],
     produtos: [],
     vendas: [],
@@ -107,6 +108,9 @@ const DB = (() => {
   function categorias() {
     if (!estado.categorias.some(c => c.id === 'cat-outros' || /outro/i.test(c.nome))) {
       estado.categorias.push({ id: 'cat-outros', nome: 'Outros', ordem: 99 });
+    }
+    if (!estado.categorias.some(c => c.id === 'cat-descartaveis' || /descart[aá]ve|insumo/i.test(c.nome))) {
+      estado.categorias.push({ id: 'cat-descartaveis', nome: 'Descartáveis & Insumos', ordem: 5 });
     }
     return [...estado.categorias].sort((a, b) => a.ordem - b.ordem);
   }
@@ -463,7 +467,9 @@ const DB = (() => {
     const base = {
       nome: (dados.nome || '').trim(),
       preco: arred(dados.preco || 0),
-      categoriaId: dados.categoriaId || estado.categorias[0]?.id,
+      categoriaId: (dados.categoriaId && estado.categorias.some(c => c.id === dados.categoriaId))
+        ? dados.categoriaId
+        : (categorias().find(c => c.id === 'cat-outros')?.id || estado.categorias[0]?.id),
       tipo: dados.tipo || 'produto',
       codigo: (dados.codigo || '').trim(),
       controlaEstoque: !!dados.controlaEstoque,
@@ -481,6 +487,12 @@ const DB = (() => {
       aliquotaFederal: (dados.aliquotaFederal !== null && dados.aliquotaFederal !== undefined && dados.aliquotaFederal !== '' && !isNaN(dados.aliquotaFederal)) ? Math.max(0, Number(dados.aliquotaFederal)) : null,
       aliquotaEstadual: (dados.aliquotaEstadual !== null && dados.aliquotaEstadual !== undefined && dados.aliquotaEstadual !== '' && !isNaN(dados.aliquotaEstadual)) ? Math.max(0, Number(dados.aliquotaEstadual)) : null
     };
+    // Preço de custo (NF-e): só entra quando informado. Sem ele no `dados`
+    // (ex.: formulário de produto, que não tem campo de custo), o custo
+    // existente é preservado — nunca apagado por um update.
+    if (dados.precoCusto != null && dados.precoCusto !== '' && !isNaN(dados.precoCusto)) {
+      base.precoCusto = arred(Math.max(0, Number(dados.precoCusto)));
+    }
     if (!base.nome) throw new Error('Informe o nome do produto.');
     if (!(base.preco > 0)) throw new Error('Informe um preço maior que zero.');
 
@@ -488,11 +500,16 @@ const DB = (() => {
       const p = produto(dados.id);
       if (!p) throw new Error('Produto não encontrado.');
       Object.assign(p, base);
+      verificarAlertasEstoque();
+      salvar(); alertar();
+      return p;
     } else {
-      estado.produtos.push({ id: id('prod'), ...base });
+      const novo = { id: id('prod'), ...base };
+      estado.produtos.push(novo);
+      verificarAlertasEstoque();
+      salvar(); alertar();
+      return novo;
     }
-    verificarAlertasEstoque();
-    salvar(); alertar();
   }
 
   function alternarAcessoRapido(pid) {
@@ -507,7 +524,8 @@ const DB = (() => {
     const p = produto(pid);
     if (!p) return false;
     if (typeof p.vaiParaCozinha === 'boolean') return p.vaiParaCozinha;
-    return p.categoriaId === 'cat-pasteis' || /pastel/i.test(p.nome);
+    const cat = estado.categorias.find(c => c.id === p.categoriaId);
+    return (cat && /pastel/i.test(cat.nome)) || /pastel/i.test(p.nome);
   }
 
   function excluirProduto(pid) {
@@ -597,7 +615,7 @@ const DB = (() => {
       p.codigo = String(codigoBarras).trim();
     }
     if (custoUnitario && Number(custoUnitario) > 0) {
-      p.custo = Number(custoUnitario);
+      p.precoCusto = Number(custoUnitario);
     }
     estado.ajustes.push({
       id: id('aj'),

@@ -110,7 +110,7 @@ const App = (() => {
     const id = (c.id || '').toLowerCase();
     const nome = (c.nome || '').toLowerCase();
 
-    if (id === 'cat-pasteis' || nome.includes('pastel')) return 'pastel';
+    if (nome.includes('pastel')) return 'pastel';
     if (id === 'cat-churros' || nome.includes('churros')) return 'churros';
     if (id === 'cat-cervejas' || nome.includes('cerveja') || nome.includes('chopp')) return 'cerveja';
     if (id === 'cat-bebidas' || nome.includes('bebida') || nome.includes('suco') || nome.includes('refrig') || nome.includes('agua') || nome.includes('água')) return 'bebida';
@@ -138,7 +138,7 @@ const App = (() => {
       ${lista.map(c => {
         const n = prods.filter(p => p.categoriaId === c.id).length;
         const ico = iconeCategoria(c);
-        const tagCozinha = c.id === 'cat-pasteis' ? `<span class="cat__tag-cozinha">${UI.icone('cozinha')} Cozinha</span>` : '';
+        const tagCozinha = /pastel/i.test(c.nome) ? `<span class="cat__tag-cozinha">${UI.icone('cozinha')} Cozinha</span>` : '';
         return `
           <button class="cat ${st.cat === c.id ? 'ativo' : ''}" data-cat="${c.id}" title="${UI.escapar(c.nome)}">
             <span class="cat__ico">${UI.icone(ico)}</span>
@@ -193,11 +193,16 @@ const App = (() => {
       let totalExibido = 0;
 
       cats.forEach(c => {
-        const itensDaCat = prods.filter(p => p.categoriaId === c.id);
+        let itensDaCat = prods.filter(p => p.categoriaId === c.id);
+        // Órfãos (categoriaId inválido/ausente, ex.: importação antiga)
+        // entram no bloco "Outros" em vez de sumirem da grade.
+        if (/outro/i.test(c.nome)) {
+          itensDaCat = itensDaCat.concat(prods.filter(p => !cats.some(cc => cc.id === p.categoriaId)));
+        }
         if (!itensDaCat.length) return;
         totalExibido += itensDaCat.length;
         const ico = iconeCategoria(c);
-        const ehPastel = c.id === 'cat-pasteis' || /pastel/i.test(c.nome);
+        const ehPastel = /pastel/i.test(c.nome);
 
         html += `
           <div class="cat-bloco">
@@ -222,7 +227,7 @@ const App = (() => {
       vazio.hidden = lista.length > 0;
       if (lista.length) {
         const catAtual = DB.categorias().find(c => c.id === st.cat);
-        const ehPastel = catAtual && (catAtual.id === 'cat-pasteis' || /pastel/i.test(catAtual.nome));
+        const ehPastel = catAtual && /pastel/i.test(catAtual.nome);
         const ico = catAtual ? iconeCategoria(catAtual) : 'comida';
         grade.innerHTML = `
           ${catAtual ? `
@@ -984,6 +989,10 @@ const App = (() => {
             <input id="f-preco" type="text" inputmode="decimal" placeholder="0,00" value="${p ? numero(p.preco) : ''}" />
           </div>
           <div class="campo">
+            <label for="f-custo">Custo (R$)</label>
+            <input id="f-custo" type="text" inputmode="decimal" placeholder="0,00" value="${p && p.precoCusto != null ? numero(p.precoCusto) : ''}" />
+          </div>
+          <div class="campo">
             <label for="f-codigo">Código de barras</label>
             <input id="f-codigo" type="text" placeholder="Opcional" value="${p ? UI.escapar(p.codigo || '') : ''}" />
           </div>
@@ -992,12 +1001,12 @@ const App = (() => {
               <div>
                 <label for="f-estoque">Estoque Atual</label>
                 <input id="f-estoque" type="number" min="0" step="1" value="${p ? p.estoque : 0}"
-                  style="width:100%;height:42px;padding:0 12px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit;text-align:right" />
+                  style="width:100%;height:40px;padding:0 12px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit;text-align:right" />
               </div>
               <div>
                 <label for="f-estoque-min" style="color:var(--primaria-forte);font-weight:700">Estoque Mínimo (Alerta ADM)</label>
                 <input id="f-estoque-min" type="number" min="0" step="1" value="${p && p.estoqueMinimo != null ? p.estoqueMinimo : 5}" placeholder="Ex.: 30"
-                  style="width:100%;height:42px;padding:0 12px;border-radius:var(--r-campo);border:1px solid var(--primaria);background:var(--elevado);font:inherit;text-align:right;font-weight:700" />
+                  style="width:100%;height:40px;padding:0 12px;border-radius:var(--r-campo);border:1px solid var(--primaria);background:var(--elevado);font:inherit;text-align:right;font-weight:700" />
               </div>
             </div>
             <label class="alternador" style="margin:8px 0 0">
@@ -1039,18 +1048,18 @@ const App = (() => {
               <div>
                 <label for="f-ncm" style="font-size:11px">NCM (8 dígitos)</label>
                 <input id="f-ncm" type="text" maxlength="8" placeholder="22021000" value="${p?.ncm || '22021000'}"
-                  style="width:100%;height:38px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
+                  style="width:100%;height:40px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
               </div>
               <div>
                 <label for="f-cfop" style="font-size:11px">CFOP</label>
                 <input id="f-cfop" type="text" maxlength="4" placeholder="5102" value="${p?.cfop || '5102'}"
-                  style="width:100%;height:38px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
+                  style="width:100%;height:40px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
               </div>
             </div>
             <div class="grid-2" style="gap:10px;margin-top:6px">
               <div>
                 <label for="f-csosn" style="font-size:11px">CSOSN (Simples Nacional)</label>
-                <select id="f-csosn" style="width:100%;height:38px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit">
+                <select id="f-csosn" style="width:100%;height:40px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit">
                   <option value="102" ${(!p || p.csosn === '102') ? 'selected' : ''}>102 - Tributada sem crédito</option>
                   <option value="500" ${p?.csosn === '500' ? 'selected' : ''}>500 - ICMS cobrado por ST</option>
                   <option value="101" ${p?.csosn === '101' ? 'selected' : ''}>101 - Tributada com crédito</option>
@@ -1060,19 +1069,19 @@ const App = (() => {
               <div>
                 <label for="f-unidade" style="font-size:11px">Unidade Comercial</label>
                 <input id="f-unidade" type="text" maxlength="6" placeholder="UN" value="${p?.unidadeTributavel || 'UN'}"
-                  style="width:100%;height:38px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit;text-transform:uppercase" />
+                  style="width:100%;height:40px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit;text-transform:uppercase" />
               </div>
             </div>
             <div class="grid-2" style="gap:10px;margin-top:6px">
               <div>
                 <label for="f-aliq-fed" style="font-size:11px">Alíquota Federal % (Opcional)</label>
                 <input id="f-aliq-fed" type="number" step="0.01" min="0" max="100" placeholder="Padrão Categoria" value="${p?.aliquotaFederal != null ? p.aliquotaFederal : ''}"
-                  style="width:100%;height:38px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
+                  style="width:100%;height:40px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
               </div>
               <div>
                 <label for="f-aliq-est" style="font-size:11px">Alíquota Estadual / ICMS % (Opcional)</label>
                 <input id="f-aliq-est" type="number" step="0.01" min="0" max="100" placeholder="Padrão Categoria" value="${p?.aliquotaEstadual != null ? p.aliquotaEstadual : ''}"
-                  style="width:100%;height:38px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
+                  style="width:100%;height:40px;padding:0 8px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font:inherit" />
               </div>
             </div>
             <div style="font-size:10px;color:var(--tinta-3);margin-top:4px">
@@ -1094,7 +1103,8 @@ const App = (() => {
 
     document.querySelector('#f-cancelar').onclick = UI.fecharModal;
     document.querySelector('#f-cat').addEventListener('change', e => {
-      document.querySelector('#f-cozinha').checked = (e.target.value === 'cat-pasteis');
+      const catSel = DB.categorias().find(c => c.id === e.target.value);
+      document.querySelector('#f-cozinha').checked = !!(catSel && /pastel/i.test(catSel.nome));
     });
 
     // Cliques nas sugestões de NCM
@@ -1128,6 +1138,7 @@ const App = (() => {
           categoriaId: document.querySelector('#f-cat').value,
           tipo: document.querySelector('#f-tipo').value,
           preco: valorDeTexto(document.querySelector('#f-preco').value),
+          precoCusto: (document.querySelector('#f-custo').value || '').trim() ? valorDeTexto(document.querySelector('#f-custo').value) : null,
           codigo: document.querySelector('#f-codigo').value,
           controlaEstoque: document.querySelector('#f-controla').checked,
           estoque: document.querySelector('#f-estoque').value,
@@ -1618,7 +1629,7 @@ const App = (() => {
     if (DB.verificarAlertasEstoque) {
       const novos = DB.verificarAlertasEstoque();
       if (novos && novos.length > 0 && st.usuario?.papel === 'admin') {
-        emitirPushNotification('⚠️ Alerta de Estoque Baixo (ADM)', `${novos.map(n => n.produtoNome).join(', ')} atingiram o estoque mínimo.`);
+        emitirPushNotification('Alerta de Estoque Baixo (ADM)', `${novos.map(n => n.produtoNome).join(', ')} atingiram o estoque mínimo.`);
       }
     }
     const todosAlertas = DB.alertasEstoque ? DB.alertasEstoque() : [];
@@ -1830,7 +1841,7 @@ const App = (() => {
         const novos = DB.verificarAlertasEstoque();
         if (novos && novos.length > 0) {
           UI.toast(`Atenção: ${novos.length} produto(s) atingiram o limite mínimo!`, 'alerta');
-          emitirPushNotification('⚠️ Alerta de Estoque Baixo', `${novos.map(n => n.produtoNome).join(', ')} precisam de reposição.`);
+          emitirPushNotification('Alerta de Estoque Baixo', `${novos.map(n => n.produtoNome).join(', ')} precisam de reposição.`);
         } else {
           UI.toast('Verificação concluída: Nenhuma nova notificação.');
         }
@@ -1959,7 +1970,7 @@ const App = (() => {
                 <label style="font-size:12.5px;font-weight:700;color:var(--tinta)">Cole abaixo o conteúdo completo do XML da Nota Fiscal:</label>
                 <textarea id="txt-nfe-colada" rows="10" placeholder="Cole aqui o texto começando com <?xml ou <nfeProc ou <NFe..." style="width:100%;font-family:monospace;font-size:11px;padding:10px;border-radius:8px;border:1px solid var(--borda);background:var(--elevado);color:var(--tinta);resize:vertical"></textarea>
                 <div style="font-size:11.5px;color:var(--tinta-3)">
-                  💡 Dica: Se você só possui a <b>Chave de Acesso (44 dígitos)</b>, faça o download do arquivo XML no portal da SEFAZ ou solicite o arquivo XML diretamente ao mercado/atacadista emissor.
+                  Dica: Se você só possui a <b>Chave de Acesso (44 dígitos)</b>, faça o download do arquivo XML no portal da SEFAZ ou solicite o arquivo XML diretamente ao mercado/atacadista emissor.
                 </div>
               </div>
             `,
@@ -2039,7 +2050,7 @@ const App = (() => {
         corpo: `
           <div class="faixa-info" style="margin-bottom:12px;background:var(--elevado);border-left:4px solid var(--primaria);padding:10px 14px;border-radius:8px">
             <div style="font-weight:700;color:var(--primaria);font-size:13px;margin-bottom:3px">
-              ⚡ Classificação Inteligente & Conversão de Unidades
+              Classificação Inteligente & Conversão de Unidades
             </div>
             <div style="font-size:12px;color:var(--tinta-2);line-height:1.4">
               Itens novos são classificados <b>automaticamente por categoria</b> (Bebidas, Alimentos, etc.) e os não identificados vão para <b>"Outros"</b>. Você pode alterar a categoria no seletor abaixo antes de salvar!
@@ -2080,14 +2091,15 @@ const App = (() => {
                       </td>
                       <td>
                         <input type="number" min="1" step="1" class="nfe-fator" data-idx="${i.idx}" value="${i.fatorAtual}"
-                          style="width:75px;height:34px;padding:0 8px;border-radius:6px;border:1.5px solid var(--primaria);font-weight:800;text-align:center" />
+                          style="width:76px;height:32px;padding:0 8px;border-radius:8px;border:1.5px solid var(--primaria);font-weight:800;text-align:center" />
+                        ${i.fatorIncerto ? `<div style="font-size:11px;color:var(--alerta);font-weight:700;margin-top:4px;max-width:140px;line-height:1.3">Fardo sem contagem na nota — confira o fator antes de importar</div>` : ''}
                       </td>
                       <td>
                         <b class="nfe-qtd-final" data-idx="${i.idx}" style="font-size:14px;color:var(--verde)">+${i.qtdFinalAtual} un</b>
                         <div style="font-size:10.5px;color:var(--tinta-3)" class="nfe-custo" data-idx="${i.idx}">${DB.moeda(i.custoUnitarioAtual)} / un</div>
                       </td>
                       <td>
-                        <select class="nfe-vincular campo-select" data-idx="${i.idx}" style="height:36px;font-size:12.5px;width:100%">
+                        <select class="nfe-vincular campo-select" data-idx="${i.idx}" style="height:32px;font-size:12px;width:100%">
                           <option value="__novo__" ${i.produtoIdSelecionado === '__novo__' ? 'selected' : ''}>+ Cadastrar como novo produto</option>
                           <optgroup label="Produtos existentes no PDV">
                             ${prodsDisponiveis.map(p => `
@@ -2099,7 +2111,7 @@ const App = (() => {
                         </select>
                         <div class="nfe-box-categoria" data-idx="${i.idx}" style="${i.produtoIdSelecionado === '__novo__' ? 'margin-top:6px;display:flex;align-items:center;gap:6px;' : 'display:none;margin-top:6px;align-items:center;gap:6px;'}">
                           <span style="font-size:11px;font-weight:700;color:var(--tinta-2);white-space:nowrap">Categoria:</span>
-                          <select class="nfe-categoria campo-select" data-idx="${i.idx}" style="height:28px;font-size:11.5px;padding:2px 8px;border-radius:6px;flex:1">
+                          <select class="nfe-categoria campo-select" data-idx="${i.idx}" style="height:32px;font-size:12px;padding:0 8px;border-radius:8px;flex:1">
                             ${todasCategorias.map(c => `
                               <option value="${c.id}" ${c.id === i.categoriaSelecionada ? 'selected' : ''}>
                                 ${UI.escapar(c.nome)}
@@ -2192,21 +2204,40 @@ const App = (() => {
 
             // Se for novo produto, cadastra no catálogo com a categoria selecionada/sugerida
             if (pid === '__novo__') {
-              const novoProd = {
-                nome: item.xProd,
-                preco: DB.arred(item.custoUnitarioAtual * 1.5) || 5, // margem inicial sugerida
-                precoCusto: item.custoUnitarioAtual,
-                categoriaId: item.categoriaSelecionada || DB.categorias()[0]?.id || 'cat-outros',
-                tipo: 'produto',
-                codigo: item.cEAN || '',
-                controlaEstoque: true,
-                estoque: 0,
-                vaiParaCozinha: /comida|lanche|porcao|pastel|frango|batata/i.test(item.xProd)
-              };
-              DB.salvarProduto(novoProd);
-              // Pega o produto recém adicionado
-              const cadastrado = DB.produtos().find(p => p.nome === item.xProd) || DB.produtos()[DB.produtos().length - 1];
-              pid = cadastrado.id;
+              // Se já existe um produto com o nome exato (ex.: nome de uma
+              // palavra que o vínculo por similaridade não achou), vincula a
+              // ele em vez de criar um duplicado órfão com o mesmo nome.
+              const mesmoNome = DB.produtos().find(p => p.nome.toLowerCase() === item.xProd.toLowerCase());
+              if (mesmoNome) {
+                pid = mesmoNome.id;
+              } else {
+                // NCM/CFOP/CSOSN da nota: o produto novo nasce com a
+                // classificação fiscal do XML, não com o padrão de bebida.
+                const fiscalCat = (() => {
+                  const ncm = String(item.ncm || '');
+                  if (ncm.startsWith('2203')) return Fiscal.NCMS_SUGERIDOS.cervejas;
+                  if (ncm.startsWith('22')) return Fiscal.NCMS_SUGERIDOS.bebidas;
+                  if (/^(17|18)/.test(ncm)) return Fiscal.NCMS_SUGERIDOS.sobremesas;
+                  if (item.categoriaSelecionada === 'cat-comidas') return Fiscal.NCMS_SUGERIDOS.lanches;
+                  return Fiscal.NCMS_SUGERIDOS.outros;
+                })();
+                const novoProd = {
+                  nome: item.xProd,
+                  preco: DB.arred(item.custoUnitarioAtual * 1.5) || 5, // margem inicial sugerida
+                  precoCusto: item.custoUnitarioAtual,
+                  categoriaId: item.categoriaSelecionada || DB.categorias()[0]?.id || 'cat-outros',
+                  tipo: 'produto',
+                  codigo: item.cEAN || '',
+                  controlaEstoque: true,
+                  estoque: 0,
+                  ncm: item.ncm || fiscalCat.ncm,
+                  cfop: fiscalCat.cfop,
+                  csosn: fiscalCat.csosn,
+                  vaiParaCozinha: /comida|lanche|por[cç][aã]o|pastel|frango|batata/i.test(item.xProd)
+                };
+                const cadastrado = DB.salvarProduto(novoProd);
+                pid = cadastrado.id;
+              }
             } else {
               // Se já existe e tem custo informado, pode atualizar o preço de custo no cadastro
               const prodExistente = DB.produtos().find(p => p.id === pid);
@@ -2686,18 +2717,18 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
         </td>
         <td>
           ${f.ativo === false ? `
-            <span class="chip chip--zero" style="font-weight:800;color:var(--alerta)">🚫 Bloqueado</span>
+            <span class="chip chip--zero" style="font-weight:800;color:var(--alerta)">Bloqueado</span>
           ` : f.papel === 'garcom' ? (
-            f.emTurno ? `<span class="chip chip--ok" style="font-weight:800;color:var(--sucesso)">🟢 Em Turno (${UI.hora(f.pontoEntrada)})</span>` : `<span class="chip" style="color:var(--tinta-3)">⚪ Fora de Turno</span>`
+            f.emTurno ? `<span class="chip chip--ok" style="font-weight:800;color:var(--sucesso)">Em Turno (${UI.hora(f.pontoEntrada)})</span>` : `<span class="chip" style="color:var(--tinta-3)">Fora de Turno</span>`
           ) : `<span class="chip ${f.ativo ? 'chip--ok' : 'chip--zero'}">${f.ativo ? 'Ativo' : 'Inativo'}</span>`}
         </td>
         <td class="dir">
           <div class="mini-acoes">
             ${f.papel === 'garcom' && f.id !== 'func-admin' && f.usuario !== 'admin' ? (
               f.ativo === false ? `
-                <button class="btn-desbloquear-garcom-tabela" data-fuser="${f.usuario}" title="Desbloquear Acesso" style="color:var(--sucesso);font-weight:900">✅</button>
+                <button class="btn-desbloquear-garcom-tabela" data-fuser="${f.usuario}" title="Desbloquear Acesso" style="color:var(--sucesso);font-weight:900">${UI.icone('check')}</button>
               ` : `
-                <button class="btn-bloquear-garcom-tabela" data-fuser="${f.usuario}" title="Bloquear Acesso Imediatamente" style="color:var(--alerta);font-weight:900">🚫</button>
+                <button class="btn-bloquear-garcom-tabela" data-fuser="${f.usuario}" title="Bloquear Acesso Imediatamente" style="color:var(--alerta);font-weight:900">${UI.icone('x')}</button>
               `
             ) : ''}
             <button data-feditar="${f.id}" title="Editar">${UI.icone('lapis')}</button>
@@ -3182,12 +3213,12 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
   }
 
   const CATEGORIAS_ALIQUOTAS = [
-    { key: '2202', icone: '🥤', ncm: '2202', nome: 'Bebidas Não Alcoólicas' },
-    { key: '2203', icone: '🍺', ncm: '2203', nome: 'Cervejas e Chopes (ST)' },
-    { key: '2106', icone: '🥟', ncm: '2106', nome: 'Pastéis, Lanches e Refeições' },
-    { key: '1806', icone: '🍫', ncm: '1806', nome: 'Açaí, Doces e Sobremesas' },
-    { key: '2105', icone: '🍦', ncm: '2105', nome: 'Sorvetes e Picolés' },
-    { key: 'padrao', icone: '📦', ncm: 'Geral', nome: 'Outros Produtos Gerais' }
+    { key: '2202', icone: 'bebida', ncm: '2202', nome: 'Bebidas Não Alcoólicas' },
+    { key: '2203', icone: 'cerveja', ncm: '2203', nome: 'Cervejas e Chopes (ST)' },
+    { key: '2106', icone: 'pastel', ncm: '2106', nome: 'Pastéis, Lanches e Refeições' },
+    { key: '1806', icone: 'acai', ncm: '1806', nome: 'Açaí, Doces e Sobremesas' },
+    { key: '2105', icone: 'acai', ncm: '2105', nome: 'Sorvetes e Picolés' },
+    { key: 'padrao', icone: 'caixa', ncm: 'Geral', nome: 'Outros Produtos Gerais' }
   ];
 
   function renderTabelaAliquotasConfig() {
@@ -3205,17 +3236,17 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
 
       return `
         <tr data-key="${cat.key}" style="border-bottom:1px solid var(--borda)">
-          <td style="padding:6px 8px">
-            <b>${cat.icone} ${cat.nome}</b>
-            <div style="font-size:9.5px;color:var(--tinta-3)">NCM Base: ${cat.ncm}</div>
+          <td style="padding:8px">
+            <b style="display:flex;align-items:center;gap:8px">${UI.icone(cat.icone)} ${cat.nome}</b>
+            <div style="font-size:11px;color:var(--tinta-3)">NCM Base: ${cat.ncm}</div>
           </td>
-          <td style="padding:6px 4px;text-align:center">
+          <td style="padding:8px 4px;text-align:center">
             <input type="number" step="0.01" min="0" max="100" class="input-aliq-fed"
-              value="${fedVal}" style="width:75px;height:30px;text-align:center;font-size:11px;padding:0 4px;border:1px solid var(--borda-forte);border-radius:4px" />
+              value="${fedVal}" style="width:76px;height:32px;text-align:center;font-size:12px;padding:0 4px;border:1px solid var(--borda-forte);border-radius:8px" />
           </td>
-          <td style="padding:6px 4px;text-align:center">
+          <td style="padding:8px 4px;text-align:center">
             <input type="number" step="0.01" min="0" max="100" class="input-aliq-est"
-              value="${estVal}" style="width:75px;height:30px;text-align:center;font-size:11px;padding:0 4px;border:1px solid var(--borda-forte);border-radius:4px" />
+              value="${estVal}" style="width:76px;height:32px;text-align:center;font-size:12px;padding:0 4px;border:1px solid var(--borda-forte);border-radius:8px" />
           </td>
           <td style="padding:6px 8px;text-align:center;font-weight:800;color:var(--primaria-forte)">
             <span class="total-aliq-row">${totalVal.toFixed(2)}%</span>
@@ -3671,10 +3702,10 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
 
               <!-- Instruções -->
               <div style="font-size:12px;line-height:1.45;color:var(--tinta-2);text-align:left;background:var(--papel);padding:10px 12px;border-radius:10px;border:1px solid var(--borda-forte);margin-bottom:10px">
-                <div style="font-weight:800;color:var(--primaria);margin-bottom:3px">📡 Como Funciona o Acesso Móvel:</div>
-                <div style="margin-bottom:3px">📱 <b>Aponte a câmera do celular:</b> Abre o Web App oficial 24h na Nuvem (ou instale o APK).</div>
-                <div style="margin-bottom:3px">⚡ <b>Computador Desligado:</b> O celular continua funcionando normalmente com backup em tempo real na Nuvem!</div>
-                <div>📶 <b>Sem Internet:</b> Funciona 100% offline no celular pelo cache local do sistema.</div>
+                <div style="font-weight:800;color:var(--primaria);margin-bottom:3px">Como Funciona o Acesso Móvel:</div>
+                <div style="margin-bottom:3px"><b>Aponte a câmera do celular:</b> Abre o Web App oficial 24h na Nuvem (ou instale o APK).</div>
+                <div style="margin-bottom:3px"><b>Computador Desligado:</b> O celular continua funcionando normalmente com backup em tempo real na Nuvem!</div>
+                <div><b>Sem Internet:</b> Funciona 100% offline no celular pelo cache local do sistema.</div>
               </div>
 
               <!-- Link direto permanente -->
@@ -3685,11 +3716,11 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                 </button>
               </div>
               <div style="font-size:11px;color:var(--tinta-3);margin-top:6px;text-align:left">
-                🌐 <b>Link Permanente 24h:</b> <span style="color:var(--primaria);font-weight:800">${dados.urlFinal}</span>
+                <b>Link Permanente 24h:</b> <span style="color:var(--primaria);font-weight:800">${dados.urlFinal}</span>
               </div>
               ${dados.urlLocal ? `
               <div style="font-size:10.5px;color:var(--tinta-3);margin-top:3px;text-align:left">
-                📶 <i>Wi-Fi da Loja (PC ligado): ${dados.urlLocal}</i>
+                <i>Wi-Fi da Loja (PC ligado): ${dados.urlLocal}</i>
               </div>
               ` : ''}
               </div>
@@ -4015,24 +4046,24 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
         <!-- Barra de Controle de Presença dos Garçons (Anti-Avacalhação / Falta) -->
         <div style="background:var(--papel);border:1px solid var(--borda);border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span style="font-size:12.5px;font-weight:800;color:var(--tinta)">👥 Garçons & Presença:</span>
+            <span style="font-size:12.5px;font-weight:800;color:var(--tinta)">Garçons & Presença:</span>
             ${garcons.length === 0 ? '<span style="font-size:11.5px;color:var(--tinta-3)">Nenhum garçom cadastrado</span>' : ''}
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${garcons.map(g => {
                 if (g.ativo === false) {
                   return `<span style="background:rgba(211,47,47,.12);color:var(--alerta);padding:3px 8px;border-radius:8px;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;gap:4px">
-                    🚫 ${UI.escapar(g.nome)} (Bloqueado)
-                    <button type="button" class="btn-quick-desbloquear" data-user="${g.usuario}" style="background:none;border:none;cursor:pointer;color:var(--sucesso);font-weight:900" title="Desbloquear Acesso">✅</button>
+                    ${UI.escapar(g.nome)} (Bloqueado)
+                    <button type="button" class="btn-quick-desbloquear" data-user="${g.usuario}" style="background:none;border:none;cursor:pointer;color:var(--sucesso);font-weight:900" title="Desbloquear Acesso">${UI.icone('check')}</button>
                   </span>`;
                 }
                 if (g.emTurno) {
                   return `<span style="background:rgba(46,125,50,.12);color:var(--sucesso);padding:3px 8px;border-radius:8px;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;gap:4px">
-                    🟢 ${UI.escapar(g.nome)} (${UI.hora(g.pontoEntrada)})
-                    <button type="button" class="btn-quick-bloquear" data-user="${g.usuario}" style="background:none;border:none;cursor:pointer;color:var(--alerta);font-weight:900" title="Bloquear Imediatamente">🚫</button>
+                    ${UI.escapar(g.nome)} (${UI.hora(g.pontoEntrada)})
+                    <button type="button" class="btn-quick-bloquear" data-user="${g.usuario}" style="background:none;border:none;cursor:pointer;color:var(--alerta);font-weight:900" title="Bloquear Imediatamente">${UI.icone('x')}</button>
                   </span>`;
                 }
                 return `<span style="background:var(--afundado);color:var(--tinta-3);padding:3px 8px;border-radius:8px;font-size:11.5px;font-weight:700">
-                  ⚪ ${UI.escapar(g.nome)} (Fora)
+                  ${UI.escapar(g.nome)} (Fora)
                 </span>`;
               }).join('')}
             </div>
@@ -4044,7 +4075,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
 
         ${!abertas.length ? `
           <div style="text-align:center;padding:32px 16px;color:var(--tinta-3)">
-            <div style="font-size:36px;margin-bottom:8px">🛎️</div>
+            <div style="margin-bottom:8px;color:var(--tinta-3)">${UI.icone('prato', 'ic ic--grande')}</div>
             <div style="font-size:14px;font-weight:700">Nenhuma mesa ou comanda aberta no momento.</div>
             <div style="font-size:12px;margin-top:4px">Os pedidos lançados pelos garçons aparecerão aqui automaticamente.</div>
           </div>
@@ -4056,7 +4087,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                 <div style="background:var(--afundado);border:1.5px solid var(--borda);border-radius:10px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;gap:10px">
                   <div>
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-                      <span style="font-size:16px;font-weight:900;color:var(--tinta)">🛎️ Mesa ${UI.escapar(cmd.mesa)}</span>
+                      <span style="font-size:16px;font-weight:900;color:var(--tinta);display:flex;align-items:center;gap:8px">${UI.icone('prato')} Mesa ${UI.escapar(cmd.mesa)}</span>
                       <span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:10px;background:var(--primaria-leve);color:var(--primaria-forte)">
                         ${qtdItens} item(ns)
                       </span>
@@ -4080,10 +4111,10 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                     </div>
                     <div style="display:flex;gap:6px">
                       <button class="btn-secundario btn-pequeno btn-imprimir-previa-cmd" data-id="${cmd.id}" type="button" style="flex:1;justify-content:center;font-size:11px;font-weight:700">
-                        🖨️ Prévia
+                        ${UI.icone('impressora')} Prévia
                       </button>
                       <button class="btn-primario btn-pequeno btn-carregar-cmd-caixa" data-id="${cmd.id}" type="button" style="flex:1.5;justify-content:center;font-size:11.5px;font-weight:800">
-                        💳 Fechar no Caixa
+                        ${UI.icone('cartao')} Fechar no Caixa
                       </button>
                     </div>
                   </div>
@@ -4497,7 +4528,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     function abrirModalRecuperacaoSenha() {
       UI.abrirModal({
-        titulo: '🔑 Recuperação de Acesso — Administrador',
+        titulo: 'Recuperação de Acesso — Administrador',
         corpo: `
           <div style="padding:10px 0">
             <p style="font-size:13px;color:var(--tinta-2);line-height:1.5;margin-bottom:16px">
@@ -4515,8 +4546,8 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
               <p style="font-size:12px;color:var(--tinta-2);margin-bottom:12px;line-height:1.4">
                 Redefine a senha do usuário <b>Administrador</b> para a senha inicial padrão: <code style="color:var(--primaria);font-weight:900;font-size:13px">admin</code>.
               </p>
-              <button class="btn-primario" id="btn-rec-padrao" type="button" style="width:100%;height:38px;font-weight:800;font-size:12.5px">
-                ⚡ Restaurar Senha para "admin"
+              <button class="btn-primario" id="btn-rec-padrao" type="button" style="width:100%;height:40px;font-weight:700;font-size:13px">
+                ${UI.icone('raio')} Restaurar Senha para "admin"
               </button>
             </div>
 
@@ -4708,14 +4739,14 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
           }
 
           UI.abrirModal({
-            titulo: '🚀 Nova Atualização Disponível — ManosTech System',
+            titulo: 'Nova Atualização Disponível — ManosTech System',
             corpo: `
               <div style="text-align:center;padding:12px 0">
                 <div style="width:58px;height:58px;border-radius:50%;background:rgba(0,210,255,0.15);color:var(--primaria);display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px;border:1.5px solid var(--primaria)">
                   <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 </div>
                 <h3 style="font-size:18px;font-weight:900;color:var(--tinta);margin-bottom:6px">Nova Versão v${vRemota} Disponível!</h3>
-                <span class="chip chip--aviso" style="font-size:12px;margin-bottom:14px;display:inline-block">Versão Atual: v${versaoLocal} ➔ Nova Versão: v${vRemota}</span>
+                <span class="chip chip--aviso" style="font-size:12px;margin-bottom:16px;display:inline-block">Versão Atual: v${versaoLocal} → Nova Versão: v${vRemota}</span>
                 <div style="font-size:12.5px;color:var(--tinta-2);line-height:1.5;margin-bottom:16px;text-align:left;background:var(--elevado);padding:14px;border-radius:10px;border:1px solid var(--borda-forte)">
                   <div style="font-weight:800;color:var(--primaria);margin-bottom:6px">Novidades desta atualização:</div>
                   <div style="white-space:pre-line">${UI.escapar(dadosRemotos.notas)}</div>
@@ -4725,7 +4756,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             rodape: `
               <button class="btn-secundario" id="modal-update-depois">Lembrar Depois</button>
               <button class="btn-primario" id="modal-update-baixar" style="display:inline-flex;align-items:center;gap:8px;font-weight:900;padding:10px 22px">
-                ⬇️ Baixar e Atualizar Agora (v${vRemota})
+                ${UI.icone('download')} Baixar e Atualizar Agora (v${vRemota})
               </button>
             `
           });
@@ -4803,7 +4834,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             </div>
 
             <div style="font-size:11.5px;color:var(--tinta-3);font-weight:700">
-              ⚡ O sistema será instalado e reiniciado automaticamente ao concluir. Não feche esta janela.
+              O sistema será instalado e reiniciado automaticamente ao concluir. Não feche esta janela.
             </div>
           </div>
         `;
@@ -4849,14 +4880,14 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             fase.textContent = 'Pronto!';
             fase.style.color = '#22c55e';
           }
-          if (titulo) titulo.textContent = '✅ Download Concluído com Sucesso!';
+          if (titulo) titulo.textContent = 'Download Concluído com Sucesso!';
           if (txtBytes) txtBytes.textContent = 'Reiniciando o sistema agora para aplicar a atualização...';
         });
 
         window.pdv.onErroAtualizacao((err) => {
           const titulo = document.getElementById('update-status-titulo');
           const txtBytes = document.getElementById('update-bytes-texto');
-          if (titulo) titulo.textContent = '⚠️ Falha no download automático';
+          if (titulo) titulo.textContent = 'Falha no download automático';
           if (txtBytes) txtBytes.textContent = (err && err.erro) || 'Verifique sua conexão de internet e tente novamente.';
           if (elRodape) {
             elRodape.style.display = 'flex';
@@ -4915,7 +4946,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             if (circulo) circulo.style.strokeDashoffset = '0';
             if (txtPct) txtPct.textContent = '100%';
             if (fase) fase.textContent = 'Pronto!';
-            if (titulo) titulo.textContent = '✅ Download Concluído!';
+            if (titulo) titulo.textContent = 'Download Concluído!';
             if (txtBytes) txtBytes.textContent = 'Abra o arquivo baixado para concluir a instalação.';
           } catch (err) {
             window.open(urlDownload, '_blank');
@@ -5094,7 +5125,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             await Printer.imprimir(comandaTexto, cfg(), 'cozinha', Printer.viasCozinha(cfg()));
             DB.marcarCozinhaImpresso(grp.ids);
             SomAlerta.tocar('sirene_oficial');
-            UI.toast(`🛎️ Pedido da Mesa ${grp.mesa} enviado à Cozinha pelo Garçom ${grp.garcom}!`);
+            UI.toast(`Pedido da Mesa ${grp.mesa} enviado à Cozinha pelo Garçom ${grp.garcom}!`);
           }
         } else {
           DB.marcarCozinhaImpresso(pendentes.map(p => p.id));

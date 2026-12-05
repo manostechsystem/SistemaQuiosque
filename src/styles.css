@@ -58,7 +58,7 @@
 
   --r-ctrl: 10px;
   --r-cartao: 16px;
-  --r-campo: 14px;
+  --r-campo: 10px;
 
   --sombra-cartao: 0 4px 20px rgba(0, 0, 0, 0.5), 0 0 1px rgba(0, 180, 255, 0.25);
   --sombra-elevado: 0 20px 50px rgba(0, 0, 0, 0.75), 0 0 20px rgba(0, 140, 255, 0.18);
@@ -79,7 +79,7 @@
 
 
     /* Estilos para formulários de configuração inicial */
-.form-cadastro { display: flex; flex-direction: column; gap: 11px; text-align: left; }
+.form-cadastro { display: flex; flex-direction: column; gap: 12px; text-align: left; }
 .campo-label { font-size: 12px; font-weight: 800; color: var(--tinta-2); display: block; margin-bottom: 4px; }
 .campo-input { width: 100%; height: 40px; padding: 0 12px; border: 1.5px solid var(--borda-forte); border-radius: 8px; font-size: 13.5px; background: var(--elevado); font-weight: 700; color: var(--tinta); }
 .login-header-tit { font-size: 20px; font-weight: 900; color: var(--tinta); margin-bottom: 4px; }
@@ -227,6 +227,7 @@ body {
 
 svg { display: block; }
 .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ic--grande { width: 36px; height: 36px; }
 
 button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
 input, select, textarea { font: inherit; color: inherit; }
@@ -317,7 +318,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-size: 13px;
   font-weight: 500;
   color: rgba(255, 232, 196, .7);
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-radius: 8px;
   background: rgba(0, 0, 0, .22);
   border: 1px solid rgba(255, 220, 170, .14);
@@ -378,7 +379,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .trilho__btn.ativo::before {
   content: '';
   position: absolute; left: -8px; top: 50%; transform: translateY(-50%);
-  width: 3px; height: 26px; border-radius: 0 3px 3px 0;
+  width: 4px; height: 26px; border-radius: 0 3px 3px 0;
   background: #FFE0AE;
 }
 
@@ -501,11 +502,11 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   flex-direction: column;
   justify-content: space-between;
   min-height: 56px;
-  padding: 7px 10px;
+  padding: 8px 12px;
   text-align: left;
   background: var(--elevado);
   border: 1px solid var(--borda);
-  border-radius: 9px;
+  border-radius: 8px;
   cursor: pointer;
   transition: all .14s ease;
   overflow: hidden;
@@ -543,7 +544,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-weight: 700;
   color: #C0442B;
   background: #FCE8E3;
-  padding: 1px 4px;
+  padding: 2px 4px;
   border-radius: 4px;
 }
 .tag-est-mini {
@@ -556,7 +557,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 3px;
+  margin-top: 4px;
 }
 .prod-mini__preco {
   font-weight: 800;
@@ -568,7 +569,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-weight: 800;
   background: var(--primaria);
   color: #fff;
-  padding: 1px 5px;
+  padding: 2px 4px;
   border-radius: 999px;
 }
 
@@ -595,12 +596,12 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-weight: 700;
   background: rgba(192, 68, 43, .15);
   color: #C0442B;
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 4px;
   margin-left: 4px;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 .cat__tag-cozinha svg {
   width: 10px;
@@ -684,11 +685,11 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   color: #C0442B;
   background: #FDEAE4;
   border: 1px solid rgba(192, 68, 43, .25);
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 .prod__tag-cozinha svg {
   width: 11px;
@@ -701,7 +702,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   color: var(--primaria-forte);
   background: var(--primaria-suave);
   border: 1px solid rgba(232, 130, 10, .25);
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
@@ -713,7 +714,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-weight: 700;
   color: #C0442B;
   background: #FCE8E3;
-  padding: 1px 4px;
+  padding: 2px 4px;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
@@ -765,7 +766,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .sabor-card__sub {
   font-size: 11px;
   color: var(--tinta-3);
-  margin-top: 3px;
+  margin-top: 4px;
 }
 .sabor-card__preco {
   font-size: 13px;
@@ -889,7 +890,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 }
 .prod::after {
   content: '';
-  position: absolute; inset: auto 0 0 0; height: 3px;
+  position: absolute; inset: auto 0 0 0; height: 4px;
   background: linear-gradient(90deg, var(--primaria-clara), var(--primaria));
   transform: scaleX(0);
   transform-origin: left;
@@ -939,7 +940,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-size: 11px;
   font-weight: 600;
   color: var(--tinta-3);
-  padding: 3px 7px;
+  padding: 4px 8px;
   border-radius: 999px;
   background: var(--afundado);
   white-space: nowrap;
@@ -953,7 +954,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-weight: 700;
   letter-spacing: .06em;
   text-transform: uppercase;
-  padding: 3px 7px;
+  padding: 4px 8px;
   border-radius: 999px;
   background: #DFF0F6;
   color: #0D6584;
@@ -1112,13 +1113,13 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   gap: 8px;
   border-radius: var(--r-ctrl);
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 13px;
   transition: transform .14s, box-shadow .16s, background .16s, border-color .16s;
   white-space: nowrap;
 }
 .btn-primario {
-  height: 38px;
-  padding: 0 14px;
+  height: 40px;
+  padding: 0 16px;
   font-size: 13px;
   color: var(--btn-prim-texto, #FFFFFF);
   background: var(--btn-prim-bg);
@@ -1133,7 +1134,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .btn-primario .ic { stroke-width: 2; }
 
 .btn-secundario {
-  height: 42px;
+  height: 40px;
   padding: 0 16px;
   background: var(--elevado);
   border: 1px solid var(--borda-forte);
@@ -1143,8 +1144,8 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .btn-secundario:hover { border-color: var(--primaria); background: var(--afundado-2); }
 
 .btn-fantasma {
-  width: 34px; height: 34px;
-  border-radius: 9px;
+  width: 36px; height: 36px;
+  border-radius: var(--r-ctrl);
   color: var(--tinta-3);
 }
 .btn-fantasma:hover { background: rgba(93, 58, 28, .08); color: var(--tinta); }
@@ -1173,7 +1174,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   flex: none;
 }
 .cabecalho-vista h1 { font-size: 27px; font-weight: 700; line-height: 1.1; }
-.sub { font-size: 12.5px; color: var(--tinta-2); margin-top: 3px; }
+.sub { font-size: 12.5px; color: var(--tinta-2); margin-top: 4px; }
 .acoes-cabecalho { display: flex; align-items: center; gap: 10px; }
 
 .busca-mini {
@@ -1215,7 +1216,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   border-bottom: 1px solid var(--borda);
   white-space: nowrap;
 }
-.tabela td { padding: 11px 14px; border-bottom: 1px solid rgba(93, 58, 28, .08); vertical-align: middle; }
+.tabela td { padding: 12px 16px; border-bottom: 1px solid rgba(93, 58, 28, .08); vertical-align: middle; }
 .tabela tbody tr { transition: background .12s; }
 .tabela tbody tr:hover { background: rgba(255, 255, 255, .7); }
 .tabela tbody tr:last-child td { border-bottom: none; }
@@ -1226,7 +1227,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 
 .chip {
   display: inline-block;
-  padding: 3px 9px;
+  padding: 4px 8px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
@@ -1246,7 +1247,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .btn-toggle-rapido-tabela {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--borda);
@@ -1317,14 +1318,14 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 }
 .kpi::before {
   content: '';
-  position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px;
+  position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px;
   border-radius: 0 3px 3px 0;
   background: linear-gradient(180deg, var(--primaria-clara), var(--primaria));
 }
 .kpi:nth-child(2)::before { background: linear-gradient(180deg, #59C7E0, var(--oceano)); }
 .kpi:nth-child(3)::before { background: linear-gradient(180deg, #8FD3A8, var(--verde)); }
 .kpi--alerta::before { background: linear-gradient(180deg, #F0B25C, #B4561B) !important; }
-.kpi__r { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--tinta-3); }
+.kpi__r { display: block; font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--tinta-3); }
 .kpi__v {
   display: block;
   font-family: 'Baloo 2', sans-serif;
@@ -1356,7 +1357,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   margin-bottom: 14px;
 }
 
-.barras { display: flex; flex-direction: column; gap: 11px; }
+.barras { display: flex; flex-direction: column; gap: 12px; }
 .barra__topo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12.5px; }
 .barra__nome { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .barra__val { font-variant-numeric: tabular-nums; color: var(--tinta-2); font-size: 12px; }
@@ -1411,8 +1412,8 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .campo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .campo label { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--tinta-2); }
 .campo input {
-  height: 42px;
-  padding: 0 14px;
+  height: 40px;
+  padding: 0 12px;
   border-radius: var(--r-campo);
   border: 1px solid var(--borda-forte);
   background: var(--elevado);
@@ -1428,7 +1429,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   display: inline-flex;
   align-items: center;
   padding: 3px;
-  gap: 3px;
+  gap: 4px;
   background: var(--afundado);
   border-radius: 999px;
   border: 1px solid var(--borda);
@@ -1500,7 +1501,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   line-height: 1.35;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .alternador__txt small {
   display: block;
@@ -1519,7 +1520,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   color: #0C5B78;
   margin-bottom: 14px;
 }
-.faixa-info code { font-family: ui-monospace, monospace; font-size: 11.5px; background: rgba(255, 255, 255, .6); padding: 1px 4px; border-radius: 4px; }
+.faixa-info code { font-family: ui-monospace, monospace; font-size: 11.5px; background: rgba(255, 255, 255, .6); padding: 2px 4px; border-radius: 4px; }
 
 /* ---------------- MODAL ---------------- */
 .fundo-modal {
@@ -1680,7 +1681,7 @@ select optgroup {
 .fechamento-resumo b { font-variant-numeric: tabular-nums; }
 .dica-tecla { font-size: 11.5px; color: var(--tinta-3); text-align: center; margin-top: 10px; }
 .dica-tecla kbd {
-  font-family: inherit; font-size: 10.5px; font-weight: 700;
+  font-family: inherit; font-size: 11px; font-weight: 700;
   padding: 2px 5px; border-radius: 4px;
   border: 1px solid var(--borda-forte); background: #FAF3E6; color: var(--tinta-2);
 }
@@ -1853,7 +1854,7 @@ select optgroup {
 .login__erro { margin-top: 10px; font-size: 12.5px; font-weight: 600; color: #952F19; }
 
 /* Estilos para formulários de configuração inicial */
-.form-cadastro { display: flex; flex-direction: column; gap: 11px; text-align: left; }
+.form-cadastro { display: flex; flex-direction: column; gap: 12px; text-align: left; }
 .campo-label { font-size: 12px; font-weight: 800; color: var(--tinta-2); display: block; margin-bottom: 4px; }
 .campo-input { width: 100%; height: 40px; padding: 0 12px; border: 1.5px solid var(--borda-forte); border-radius: 8px; font-size: 13.5px; background: var(--elevado); font-weight: 700; color: var(--tinta); }
 .login-header-tit { font-size: 20px; font-weight: 900; color: var(--tinta); margin-bottom: 4px; }
@@ -1870,7 +1871,7 @@ select optgroup {
 }
 .aba {
   padding: 8px 16px;
-  border-radius: 9px;
+  border-radius: 8px;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--tinta-2);
@@ -1903,12 +1904,13 @@ select optgroup {
 
 /* ---------------- BOTÃO DE PERIGO E AJUDAS ---------------- */
 .btn-perigo {
-  padding: 9px 16px;
-  border-radius: 11px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--r-ctrl);
   border: 1px solid rgba(149, 47, 25, .35);
   background: linear-gradient(180deg, #C15A3C, #A93E22);
   color: #FFF4EC;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
   box-shadow: 0 8px 16px -10px rgba(149, 47, 25, .8), inset 0 1px 0 rgba(255, 255, 255, .25);
   transition: filter .14s, transform .14s;
@@ -1956,7 +1958,7 @@ select optgroup {
   color: #fff;
   font-size: 11px;
   font-weight: 800;
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 999px;
   box-shadow: 0 2px 6px rgba(229, 57, 53, .6);
   border: 1.5px solid #3E2211;
@@ -1984,7 +1986,7 @@ select optgroup {
 .pg-pedido-info { display: flex; align-items: center; gap: 8px; }
 .pg-pedido-label { font-size: 11px; font-weight: 800; color: var(--tinta-2); text-transform: uppercase; letter-spacing: 0.5px; }
 .pg-pedido-badge { font-size: 13px; font-weight: 900; background: var(--primaria); color: #fff; padding: 2px 8px; border-radius: 4px; }
-.pg-pedido-dica { font-size: 10.5px; color: var(--tinta-3); font-weight: 600; }
+.pg-pedido-dica { font-size: 11px; color: var(--tinta-3); font-weight: 600; }
 .pg-total { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; font-size: 16px; font-weight: 800; color: var(--tinta); }
 .pg-total b { font-size: 20px; }
 .pg-formas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
@@ -2283,7 +2285,7 @@ select optgroup {
 .campo-data-alerta {
   height: 38px;
   padding: 0 12px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--borda-forte);
   background: var(--elevado);
   color: var(--tinta);
@@ -2345,7 +2347,7 @@ select optgroup {
 .alerta-dia-icone {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: rgba(245, 130, 32, .12);
   color: var(--primaria-forte);
   display: flex;
@@ -2469,7 +2471,7 @@ select optgroup {
   font-size: 11px;
   font-weight: 600;
   color: #6C5542;
-  margin-top: 3px;
+  margin-top: 4px;
 }
 
 .bobina-recipiente {
