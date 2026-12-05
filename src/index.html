@@ -111,7 +111,7 @@
           Computador novo? Restaurar backup por CNPJ
         </button>
         <div style="font-size:11px;color:var(--tinta-3);margin-top:4px">
-          ManosTech System · v2.5.36
+          ManosTech System · v2.5.37
         </div>
       </div>
     </div>
@@ -200,6 +200,10 @@
         <button class="trilho__btn" data-ret-nav="compras" title="Entradas de Mercadorias (XML)">
           <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <span>Entradas</span>
+        </button>
+        <button class="trilho__btn" data-ret-nav="investimentos" title="Investimentos em Matéria-Prima & Lucro Real">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M15.5 9.3c-.6-1-1.8-1.6-3.5-1.6-1.9 0-3.2.9-3.2 2.3 0 3.1 6.7 1.6 6.7 4.6 0 1.4-1.3 2.3-3.5 2.3-1.7 0-2.9-.6-3.5-1.6"/></svg>
+          <span>Investimentos</span>
         </button>
         <button class="trilho__btn" data-ret-nav="contabilidade" title="Envio Contabilidade Fiscal">
           <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
@@ -535,6 +539,46 @@
               <tbody id="compras-corpo"></tbody>
             </table>
             <div class="vazio" id="compras-vazio" hidden>Nenhuma nota importada ainda. Importe seu primeiro XML de compra!</div>
+          </div>
+        </div>
+
+        <div class="ret-painel" id="ret-investimentos" hidden>
+          <div class="acoes-ret">
+            <p class="sub" id="inv-contagem">—</p>
+            <button class="btn-primario" id="btn-novo-investimento">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              Novo investimento
+            </button>
+          </div>
+
+          <div style="margin:0 24px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <span style="font-size:12.5px;font-weight:800;color:var(--tinta-2)">Período:</span>
+            <div class="segs" id="segs-filtro-inv">
+              <button class="seg" data-filtro-inv="hoje">Hoje</button>
+              <button class="seg" data-filtro-inv="7dias">Últimos 7 dias</button>
+              <button class="seg" data-filtro-inv="30dias">Últimos 30 dias</button>
+              <button class="seg ativo" data-filtro-inv="mes">Mês atual</button>
+              <button class="seg" data-filtro-inv="tudo">Tudo</button>
+            </div>
+          </div>
+
+          <div class="kpis" style="margin:0 24px 20px">
+            <div class="kpi"><span class="kpi__r">Receitas (vendas)</span><b class="kpi__v" id="inv-receitas">R$ 0,00</b><span class="kpi__s" id="inv-receitas-sub">— vendas</span></div>
+            <div class="kpi"><span class="kpi__r">Investido (matéria-prima)</span><b class="kpi__v" id="inv-investido">R$ 0,00</b><span class="kpi__s" id="inv-investido-sub">— lançamentos</span></div>
+            <div class="kpi"><span class="kpi__r">Lucro real</span><b class="kpi__v" id="inv-lucro">R$ 0,00</b><span class="kpi__s">Receitas − investimentos</span></div>
+            <div class="kpi"><span class="kpi__r">Margem de lucro</span><b class="kpi__v" id="inv-margem">0%</b><span class="kpi__s">Lucro ÷ receitas</span></div>
+          </div>
+
+          <p class="sub" style="margin:0 24px 16px">Lucro bruto sobre matéria-prima: o que sobra das vendas depois de pagar cana, trigo e demais insumos. Não inclui outras despesas (aluguel, energia, salários), que não são lançadas no sistema.</p>
+
+          <div class="tabela-caixa">
+            <table class="tabela" id="inv-tabela">
+              <thead>
+                <tr><th>Data</th><th>Material</th><th>Categoria</th><th class="dir">Qtd</th><th class="dir">Custo unit.</th><th class="dir">Custo total</th><th>Observação</th><th class="dir">Ações</th></tr>
+              </thead>
+              <tbody id="inv-corpo"></tbody>
+            </table>
+            <div class="vazio" id="inv-vazio" hidden>Nenhum investimento lançado no período. Lance sua primeira matéria-prima!</div>
           </div>
         </div>
 
@@ -1181,7 +1225,7 @@
                   Desenvolvido por: <span style="color:var(--primaria-forte)">ManosTech System</span>
                 </div>
                 <div style="font-size:12px;color:var(--tinta-2);font-weight:700;margin-top:2px">
-                  Versão do Software: <b id="lbl-versao-sistema">v2.5.36 (Build 2026)</b> · Canal Estável
+                  Versão do Software: <b id="lbl-versao-sistema">v2.5.37 (Build 2026)</b> · Canal Estável
                 </div>
               </div>
 

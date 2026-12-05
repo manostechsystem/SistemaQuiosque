@@ -1653,6 +1653,7 @@ const App = (() => {
       estoque: { tit: 'Estoque & Produtos', sub: 'Catálogo de itens e controle de reposição' },
       alertas: { tit: 'Central de Alertas de Reposição', sub: 'Histórico e monitoramento de produtos em nível crítico' },
       compras: { tit: 'Entradas de Mercadorias (XML)', sub: 'Importação automática de notas fiscais NF-e' },
+      investimentos: { tit: 'Investimentos & Lucro Real', sub: 'Matéria-prima lançada pelo ADM e lucro de verdade' },
       contabilidade: { tit: 'Contabilidade Fiscal', sub: 'Exportação fiscal exclusiva de cartões e PIX' },
       funcionarios: { tit: 'Equipe & Funcionários', sub: 'Gestão de acessos e permissões' },
       categorias: { tit: 'Categorias', sub: 'Organização do catálogo de produtos' }
@@ -1661,7 +1662,7 @@ const App = (() => {
     if ($('#ret-titulo')) $('#ret-titulo').textContent = info.tit;
     if ($('#ret-sub') && st.retAba !== 'estoque') $('#ret-sub').textContent = info.sub;
 
-    if (st.retAba === 'funcionarios' && st.usuario?.papel !== 'admin') st.retAba = 'financeiro';
+    if ((st.retAba === 'funcionarios' || st.retAba === 'investimentos') && st.usuario?.papel !== 'admin') st.retAba = 'financeiro';
 
     atualizarAlertasEstoque();
 
@@ -1669,6 +1670,7 @@ const App = (() => {
     if (st.retAba === 'estoque' || st.retAba === 'produtos') renderProdutos();
     if (st.retAba === 'alertas') renderAlertasTab();
     if (st.retAba === 'compras') renderComprasTab();
+    if (st.retAba === 'investimentos') renderInvestimentosTab();
     if (st.retAba === 'contabilidade') renderContabilidadeTab();
     if (st.retAba === 'funcionarios') renderFuncionariosTab();
     if (st.retAba === 'categorias') renderCategoriasTab();
@@ -2742,6 +2744,180 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
         } catch (err) { UI.toast(err.message, 'erro'); }
       });
     });
+  }
+
+  /* ---- ABA INVESTIMENTOS (MATÉRIA-PRIMA & LUCRO REAL — SÓ ADM) ---- */
+  let filtroInvestimento = 'mes';
+
+  function periodoInvestimento() {
+    const agora = new Date();
+    const hojeStr = agora.toISOString().slice(0, 10);
+    const iso = d => d.toISOString().slice(0, 10);
+    if (filtroInvestimento === 'hoje') return { inicio: hojeStr, fim: hojeStr };
+    if (filtroInvestimento === '7dias') return { inicio: iso(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 6)), fim: hojeStr };
+    if (filtroInvestimento === '30dias') return { inicio: iso(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 29)), fim: hojeStr };
+    if (filtroInvestimento === 'mes') return { inicio: `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-01`, fim: hojeStr };
+    return { inicio: '', fim: '' };
+  }
+
+  function renderInvestimentosTab() {
+    const { inicio, fim } = periodoInvestimento();
+    const resumo = DB.resumoLucro(inicio, fim);
+    const lista = DB.investimentosNoPeriodo(inicio, fim);
+
+    $('#inv-receitas').textContent = DB.moeda(resumo.receitas);
+    $('#inv-receitas-sub').textContent = `${resumo.qtdVendas} ${resumo.qtdVendas === 1 ? 'venda' : 'vendas'}`;
+    $('#inv-investido').textContent = DB.moeda(resumo.investido);
+    $('#inv-investido-sub').textContent = `${resumo.qtdInvestimentos} ${resumo.qtdInvestimentos === 1 ? 'lançamento' : 'lançamentos'}`;
+    const lucroEl = $('#inv-lucro');
+    lucroEl.textContent = DB.moeda(resumo.lucro);
+    lucroEl.style.color = resumo.lucro < 0 ? 'var(--alerta)' : '';
+    $('#inv-margem').textContent = `${String(resumo.margem).replace('.', ',')}%`;
+
+    $('#inv-contagem').textContent = `${lista.length} ${lista.length === 1 ? 'lançamento' : 'lançamentos'} no período · Total investido ${DB.moeda(resumo.investido)}`;
+    $('#inv-vazio').hidden = lista.length > 0;
+    $('#inv-tabela').hidden = lista.length === 0;
+    $('#inv-corpo').innerHTML = lista.map(i => `
+      <tr>
+        <td>${UI.dataCurta(i.data)}</td>
+        <td><b>${UI.escapar(i.material)}</b></td>
+        <td>${UI.escapar(i.categoria)}</td>
+        <td class="dir num">${Number(i.quantidade).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ${UI.escapar(i.unidade)}</td>
+        <td class="dir num">${DB.moeda(i.custoUnitario)}</td>
+        <td class="dir num"><b>${DB.moeda(i.custoTotal)}</b></td>
+        <td>${UI.escapar(i.observacao || '—')}</td>
+        <td class="dir">
+          <div class="mini-acoes">
+            <button data-ieditar="${i.id}" title="Editar">${UI.icone('lapis')}</button>
+            <button class="excluir" data-iexcluir="${i.id}" title="Excluir">${UI.icone('lixeira')}</button>
+          </div>
+        </td>
+      </tr>`).join('');
+
+    $$('#segs-filtro-inv .seg').forEach(b => {
+      b.classList.toggle('ativo', b.dataset.filtroInv === filtroInvestimento);
+      b.onclick = () => { filtroInvestimento = b.dataset.filtroInv; renderInvestimentosTab(); };
+    });
+
+    const btnNovo = $('#btn-novo-investimento');
+    if (btnNovo) btnNovo.onclick = () => formInvestimento(null);
+
+    $$('[data-ieditar]').forEach(b => b.onclick = () => formInvestimento(b.dataset.ieditar));
+    $$('[data-iexcluir]').forEach(b => b.onclick = () => {
+      const inv = DB.investimento(b.dataset.iexcluir);
+      if (!inv) return;
+      UI.confirmar({
+        titulo: 'Excluir investimento',
+        texto: `Excluir o lançamento de <b>${UI.escapar(inv.material)}</b> (${DB.moeda(inv.custoTotal)})? O lucro real do período será recalculado.`,
+        acao: 'Excluir',
+        perigo: true
+      }).then(ok => {
+        if (!ok) return;
+        try { DB.excluirInvestimento(inv.id); renderInvestimentosTab(); }
+        catch (err) { UI.toast(err.message, 'erro'); }
+      });
+    });
+  }
+
+  function formInvestimento(invId) {
+    if (st.usuario?.papel !== 'admin') {
+      UI.toast('Apenas administradores podem lançar investimentos.', 'erro');
+      return;
+    }
+    const inv = invId ? DB.investimento(invId) : null;
+    const cats = DB.CATEGORIAS_INVESTIMENTO || ['Cana-de-açúcar', 'Trigo', 'Descartáveis', 'Embalagens', 'Outros'];
+    const unids = DB.UNIDADES_INVESTIMENTO || ['kg', 'saca', 'litro', 'un', 'cx', 'fardo'];
+    const hojeStr = new Date().toISOString().slice(0, 10);
+    UI.abrirModal({
+      titulo: inv ? 'Editar investimento' : 'Novo investimento',
+      corpo: `
+        <div class="campo col-full">
+          <label for="inv-material">Material</label>
+          <input id="inv-material" type="text" placeholder="Ex.: Cana-de-açúcar, Saca de trigo 50kg" value="${inv ? UI.escapar(inv.material) : ''}" />
+        </div>
+        <div class="grid-2">
+          <div class="campo">
+            <label for="inv-categoria">Categoria</label>
+            <select id="inv-categoria" class="campo-select">
+              ${cats.map(c => `<option value="${UI.escapar(c)}" ${inv && inv.categoria === c ? 'selected' : ''}>${UI.escapar(c)}</option>`).join('')}
+              <option value="__nova">+ Nova categoria…</option>
+            </select>
+          </div>
+          <div class="campo" id="inv-categoria-nova-caixa" hidden>
+            <label for="inv-categoria-nova">Nova categoria</label>
+            <input id="inv-categoria-nova" type="text" placeholder="Ex.: Gelo" />
+          </div>
+          <div class="campo">
+            <label for="inv-data">Data da compra</label>
+            <input id="inv-data" type="date" value="${inv ? (inv.data || '').slice(0, 10) : hojeStr}" />
+          </div>
+          <div class="campo">
+            <label for="inv-qtd">Quantidade</label>
+            <input id="inv-qtd" type="text" inputmode="decimal" placeholder="0" value="${inv ? String(inv.quantidade).replace('.', ',') : ''}" />
+          </div>
+          <div class="campo">
+            <label for="inv-unidade">Unidade</label>
+            <select id="inv-unidade" class="campo-select">
+              ${unids.map(u => `<option value="${u}" ${inv && inv.unidade === u ? 'selected' : ''}>${u}</option>`).join('')}
+            </select>
+          </div>
+          <div class="campo">
+            <label for="inv-custo">Custo unitário (R$)</label>
+            <input id="inv-custo" type="text" inputmode="decimal" placeholder="0,00" value="${inv ? numero(inv.custoUnitario) : ''}" />
+          </div>
+          <div class="campo">
+            <label>Custo total (calculado)</label>
+            <div id="inv-total-previa" style="height:40px;display:flex;align-items:center;padding:0 12px;border-radius:var(--r-campo);border:1px solid var(--borda);background:var(--afundado);font-weight:800">R$ 0,00</div>
+          </div>
+        </div>
+        <div class="campo col-full">
+          <label for="inv-obs">Observação <span style="font-weight:normal;color:var(--tinta-3)">(opcional)</span></label>
+          <input id="inv-obs" type="text" placeholder="Ex.: Fornecedor Zé do Trigo" value="${inv ? UI.escapar(inv.observacao || '') : ''}" />
+        </div>`,
+      rodape: `
+        <button class="btn-secundario" id="inv-cancelar">Cancelar</button>
+        <button class="btn-primario" id="inv-salvar">${inv ? 'Salvar alterações' : 'Lançar investimento'}</button>`
+    });
+
+    const atualizarPrevia = () => {
+      const q = valorDeTexto(document.querySelector('#inv-qtd').value);
+      const c = valorDeTexto(document.querySelector('#inv-custo').value);
+      const el = document.querySelector('#inv-total-previa');
+      if (el) el.textContent = DB.moeda(q * c);
+    };
+    ['#inv-qtd', '#inv-custo'].forEach(sel => {
+      const el = document.querySelector(sel);
+      if (el) el.addEventListener('input', atualizarPrevia);
+    });
+    atualizarPrevia();
+
+    const selCat = document.querySelector('#inv-categoria');
+    const caixaNova = document.querySelector('#inv-categoria-nova-caixa');
+    if (selCat) selCat.onchange = () => { if (caixaNova) caixaNova.hidden = selCat.value !== '__nova'; };
+
+    document.querySelector('#inv-cancelar').onclick = UI.fecharModal;
+    document.querySelector('#inv-salvar').onclick = () => {
+      try {
+        let categoria = selCat.value;
+        if (categoria === '__nova') {
+          categoria = (document.querySelector('#inv-categoria-nova').value || '').trim();
+          if (!categoria) { UI.toast('Informe o nome da nova categoria.', 'erro'); return; }
+        }
+        DB.salvarInvestimento({
+          id: inv ? inv.id : null,
+          material: document.querySelector('#inv-material').value,
+          categoria,
+          quantidade: valorDeTexto(document.querySelector('#inv-qtd').value),
+          unidade: document.querySelector('#inv-unidade').value,
+          custoUnitario: valorDeTexto(document.querySelector('#inv-custo').value),
+          data: document.querySelector('#inv-data').value,
+          observacao: document.querySelector('#inv-obs').value
+        });
+        UI.fecharModal();
+        renderInvestimentosTab();
+        UI.toast(inv ? 'Investimento atualizado.' : 'Investimento lançado.');
+      } catch (err) { UI.toast(err.message, 'erro'); }
+    };
   }
 
   function renderFuncionariosTab() {
@@ -4713,7 +4889,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.36';
+      let versaoLocal = '2.5.37';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
