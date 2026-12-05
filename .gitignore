@@ -17,6 +17,12 @@ dados/pin_recuperacao.json
 dados/config_nuvem.json
 dados/dispositivos.json
 dados/backups_nuvem/
+
+# Túnel fixo Cloudflare — SEGREDO, nunca versionar
+tunnel_token.txt
+tunnel_url_fixa.txt
+dados/tunnel_token.txt
+dados/tunnel_url_fixa.txt
 *.log
 
 # Variaveis de ambiente

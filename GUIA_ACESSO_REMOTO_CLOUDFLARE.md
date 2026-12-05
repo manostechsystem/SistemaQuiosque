@@ -79,3 +79,72 @@ https://sua-loja-praia.trycloudflare.com
 | **Formas de Pagamento** | Quanto entrou em PIX, Cartão de Débito, Crédito e Dinheiro. |
 | **Status do Caixa** | Identificação de quem abriu o caixa, hora de abertura e dinheiro esperado na gaveta. |
 | **Sincronização Contínua** | Atualização automática a cada 30 segundos ou com 1 toque no botão de atualizar. |
+
+---
+
+## 5. Túnel fixo (recomendado, a partir da v2.5.27): o celular reconecta sozinho
+
+### Por que mudar
+
+O túnel automático das seções acima muda de endereço **a cada abertura** do programa (`...trycloudflare.com` novo toda vez). Quando o programa fecha, o endereço antigo morre — e o celular fica mostrando "offline" até alguém escanear o QR novo. Com o **túnel fixo**, o endereço é sempre o mesmo (`https://quiosque.manostech-system.com.br`): o celular reconecta sozinho em toda reabertura, sem escanear QR de novo e sem depender de mais nada.
+
+### ⚠️ Atenção: o domínio está no Registro.br — NÃO trocar os nameservers
+
+O domínio `manostech-system.com.br` é registrado no **Registro.br** e o DNS dele vive lá. **Não troque os nameservers do domínio** — o site principal não pode correr risco. O que vamos fazer é só criar um subdomínio (`quiosque`) apontando para o túnel, por CNAME, direto no painel do Registro.br. O resto do DNS continua exatamente como está.
+
+### Passo a passo (feito UMA vez, no PC do quiosque)
+
+**Pré-requisitos:** `cloudflared` instalado (Passo 1 da seção 2) e uma conta gratuita na Cloudflare.
+
+**Passo 1 — Autorizar o `cloudflared` na conta Cloudflare:**
+```bash
+cloudflared tunnel login
+```
+Vai abrir o navegador para autorizar. Escolha o domínio `manostech-system.com.br` quando pedir.
+
+**Passo 2 — Adicionar o domínio como zona na Cloudflare (fica pendente, sem trocar NS):**
+No painel da Cloudflare: **Add site → `manostech-system.com.br`**. A zona vai ficar como **pendente** — isso é esperado e está certo. **NÃO troque os nameservers no Registro.br.** O site principal continua funcionando no Registro.br normalmente.
+
+**Passo 3 — Criar o túnel nomeado:**
+```bash
+cloudflared tunnel create quiosque
+```
+Anote o **ID do túnel** (um código UUID) que aparece na saída. Ele será usado nos passos 6 e 7.
+
+**Passo 4 — Configurar o endereço fixo dentro do túnel:**
+No painel da Cloudflare: **Zero Trust → Networks → Tunnels → `quiosque` → Configure → Public Hostname → Add** e preencha:
+- **Subdomain:** `quiosque`
+- **Domain:** `manostech-system.com.br`
+- **Service Type:** `HTTP`
+- **URL:** `localhost:3000`
+
+**Passo 5 — Alternativa por comando (se preferir o terminal):**
+```bash
+cloudflared tunnel route dns quiosque quiosque.manostech-system.com.br
+```
+> Se esse comando der erro dizendo que a zona não está ativa, ignore: com a zona pendente (Passo 2) isso é esperado. Nesse caso, faça o Passo 6 manualmente — é o caminho garantido.
+
+**Passo 6 — Criar o CNAME no Registro.br (o DNS do domínio vive lá):**
+No painel do Registro.br, abra o domínio `manostech-system.com.br` → **DNS** e crie um registro:
+- **Tipo:** `CNAME`
+- **Nome/Host:** `quiosque`
+- **Destino/Valor:** `<id-do-tunel>.cfargotunnel.com` (troque `<id-do-tunel>` pelo ID anotado no Passo 3)
+
+Exemplo: se o ID for `a1b2c3d4-...`, o destino fica `a1b2c3d4-....cfargotunnel.com`. A propagação do DNS pode levar de alguns minutos a poucas horas.
+
+**Passo 7 — Salvar o token e o endereço fixo no programa:**
+```bash
+cloudflared tunnel token quiosque
+```
+Copie a saída do comando (um texto longo) para um arquivo chamado **`tunnel_token.txt`**. Depois crie o arquivo **`tunnel_url_fixa.txt`** com exatamente este conteúdo:
+```text
+https://quiosque.manostech-system.com.br
+```
+Salve os dois arquivos **na pasta do sistema** (a mesma pasta do programa) ou na pasta de dados do aplicativo. Nunca envie o token por chat ou e-mail e nunca suba esses arquivos para o repositório — eles já estão no `.gitignore`.
+
+**Passo 8 — Reabrir o programa e conferir:**
+Feche e abra o programa. O QR na tela do PC passa a mostrar o endereço fixo, e abrindo `http://localhost:3000/api/tunnel-status` no navegador do PC deve aparecer `"fixo": true`. A partir daí o link do celular **nunca mais muda**: instale o PWA com o endereço `https://quiosque.manostech-system.com.br/mobile.html` e ele reconecta sozinho a cada reabertura.
+
+### E se o túnel fixo não estiver configurado?
+
+O programa continua funcionando como antes (túnel automático + publicação do endereço no GitHub), com as melhorias de reconexão da v2.5.27. O `iniciar_tunnel_cloudflare.bat` continua existindo como alternativa manual, mas não é mais necessário para o aplicativo: o programa sobe o próprio túnel ao abrir.
