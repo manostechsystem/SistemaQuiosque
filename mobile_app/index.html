@@ -3062,17 +3062,21 @@
               const urlAlvo = info.url.replace(/\/$/, '');
               const urlAtual = window.location.origin;
               if (!urlAtual.includes(new URL(urlAlvo).hostname)) {
-                try {
-                  const ctrl2 = new AbortController();
-                  const timer2 = setTimeout(() => ctrl2.abort(), 2000);
-                  const testeNovo = await fetch(`${urlAlvo}/api/app-version`, { mode: 'cors', signal: ctrl2.signal });
-                  clearTimeout(timer2);
-                  if (testeNovo.ok) {
-                    console.log('[AUTO-RECONNECT] Redirecionando para o túnel ativo do computador:', urlAlvo);
-                    window.location.replace(`${urlAlvo}/mobile.html${window.location.search}`);
-                    return;
-                  }
-                } catch {}
+                // 2 tentativas de 4s: o túnel pode demorar a responder na 1ª vez após o PC reabrir.
+                for (let tentativa = 1; tentativa <= 2; tentativa++) {
+                  try {
+                    const ctrl2 = new AbortController();
+                    const timer2 = setTimeout(() => ctrl2.abort(), 4000);
+                    const testeNovo = await fetch(`${urlAlvo}/api/app-version`, { mode: 'cors', signal: ctrl2.signal });
+                    clearTimeout(timer2);
+                    if (testeNovo.ok) {
+                      console.log('[AUTO-RECONNECT] Redirecionando para o túnel ativo do computador:', urlAlvo);
+                      window.location.replace(`${urlAlvo}/mobile.html${window.location.search}`);
+                      return;
+                    }
+                  } catch {}
+                  if (tentativa === 1) await new Promise(r => setTimeout(r, 1000));
+                }
               }
             }
           }

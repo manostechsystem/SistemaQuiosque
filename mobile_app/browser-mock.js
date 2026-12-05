@@ -38,8 +38,18 @@ if (!window.pdv) {
   }
 
   let ultimoHostDescoberto = '';
+  let ultimoHostDescobertoEm = 0;
+  const HOST_CACHE_TTL_MS = 120000; // 2 min: o túnel do PC muda a cada reabertura
+
+  // Descarta o endereço guardado: a próxima chamada busca o atual no GitHub.
+  function invalidarHostDescoberto() {
+    ultimoHostDescoberto = '';
+    ultimoHostDescobertoEm = 0;
+  }
+
   async function obterHostAtivo() {
-    if (ultimoHostDescoberto) return ultimoHostDescoberto;
+    const agora = Date.now();
+    if (ultimoHostDescoberto && (agora - ultimoHostDescobertoEm) < HOST_CACHE_TTL_MS) return ultimoHostDescoberto;
     try {
       const ctrl = new AbortController();
       const tm = setTimeout(() => ctrl.abort(), 1800);
@@ -49,11 +59,12 @@ if (!window.pdv) {
         const info = await resp.json();
         if (info && info.url) {
           ultimoHostDescoberto = info.url.replace(/\/$/, '');
+          ultimoHostDescobertoEm = Date.now();
           return ultimoHostDescoberto;
         }
       }
     } catch {}
-    return '';
+    return ultimoHostDescoberto; // GitHub falhou agora: mantém o último conhecido
   }
 
   window.pdv = {
@@ -82,6 +93,30 @@ if (!window.pdv) {
               }
             }
           } catch {}
+        }
+
+        // O host conhecido falhou (ex.: PC reaberto com túnel novo): descarta o
+        // cache e tenta UMA vez com o endereço atualizado do GitHub.
+        if (hostAtivo) {
+          invalidarHostDescoberto();
+          const hostNovo = await obterHostAtivo();
+          if (hostNovo && hostNovo !== hostAtivo && !window.location.origin.includes(new URL(hostNovo).hostname)) {
+            try {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), 2000);
+              const resp = await fetch(`${hostNovo}/api/db`, { cache: 'no-store', signal: ctrl.signal, mode: 'cors' });
+              clearTimeout(timer);
+              if (resp.ok) {
+                const dados = await resp.json();
+                if (dados && (dados.produtos?.length || dados.categorias?.length || dados.config)) {
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(dados)); } catch {}
+                  atualizarStatusConexao('pc');
+                  descarregarPendenciasPc();
+                  return dados;
+                }
+              }
+            } catch {}
+          }
         }
       } catch {}
 
@@ -182,6 +217,11 @@ if (!window.pdv) {
             }
           } catch {}
         }
+
+        // Se o PC não respondeu, o host guardado pode estar morto (PC reaberto
+        // com túnel novo): invalida para a próxima leitura/salvamento buscar o
+        // endereço atualizado no GitHub em vez de repetir o endereço morto.
+        if (!salvouPc) invalidarHostDescoberto();
       } catch {}
 
       // 3. Se o computador estiver DESLIGADO, mas o celular tiver internet (4G/Wi-Fi), salva direto na Nuvem Cloudflare KV

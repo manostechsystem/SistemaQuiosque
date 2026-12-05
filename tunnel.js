@@ -10,6 +10,8 @@ let tunnelStatus = 'offline'; // 'offline' | 'conectando' | 'online' | 'baixando
 let listeners = [];
 let autoRestartTimeout = null;
 let portaServidor = 3000;
+let tunnelFixo = false; // true quando há token de túnel fixo (Cloudflare Zero Trust)
+let ultimoPublish = { ok: null, at: null, erro: null }; // último resultado da publicação no GitHub
 
 function encontrarExecutavel() {
   const caminhos = [
@@ -98,77 +100,103 @@ const GITHUB_REPO = 'SistemaQuiosque';
 
 async function publicarTunnelNoGitHub(urlTunnel) {
   if (!urlTunnel) return;
-  try {
-    const payloadContent = JSON.stringify({
-      url: urlTunnel,
-      updatedAt: new Date().toISOString(),
-      loja: 'ManosTech System'
-    }, null, 2);
+  if (tunnelFixo) return; // Túnel fixo: a URL nunca muda, não há nada para publicar.
+  const payloadContent = JSON.stringify({
+    url: urlTunnel,
+    updatedAt: new Date().toISOString(),
+    loja: 'ManosTech System'
+  }, null, 2);
 
-    const base64 = Buffer.from(payloadContent, 'utf8').toString('base64');
+  const base64 = Buffer.from(payloadContent, 'utf8').toString('base64');
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-    const sha = await new Promise(resolve => {
-      const getReq = https.get({
-        hostname: 'api.github.com',
-        path: `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/tunnel_active.json`,
-        headers: {
-          'User-Agent': 'ManosTech-System',
-          'Authorization': `token ${GITHUB_TOKEN}`
-        },
-        timeout: 6000
-      }, res => {
-        let b = '';
-        res.on('data', c => b += c);
-        res.on('end', () => {
-          try { resolve(JSON.parse(b).sha || null); } catch { resolve(null); }
+  for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    try {
+      const sha = await new Promise(resolve => {
+        const getReq = https.get({
+          hostname: 'api.github.com',
+          path: `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/tunnel_active.json`,
+          headers: {
+            'User-Agent': 'ManosTech-System',
+            'Authorization': `token ${GITHUB_TOKEN}`
+          },
+          timeout: 10000
+        }, res => {
+          let b = '';
+          res.on('data', c => b += c);
+          res.on('end', () => {
+            try { resolve(JSON.parse(b).sha || null); } catch { resolve(null); }
+          });
+        });
+        getReq.on('error', () => resolve(null));
+        getReq.on('timeout', () => {
+          getReq.destroy();
+          resolve(null);
         });
       });
-      getReq.on('error', () => resolve(null));
-      getReq.on('timeout', () => {
-        getReq.destroy();
-        resolve(null);
+
+      const bodyEnvio = JSON.stringify({
+        message: 'sync: atualiza tunnel ativo',
+        content: base64,
+        sha: sha || undefined
       });
-    });
 
-    const bodyEnvio = JSON.stringify({
-      message: 'sync: atualiza tunnel ativo',
-      content: base64,
-      sha: sha || undefined
-    });
-
-    await new Promise(resolve => {
-      const req = https.request({
-        hostname: 'api.github.com',
-        path: `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/tunnel_active.json`,
-        method: 'PUT',
-        headers: {
-          'User-Agent': 'ManosTech-System',
-          'Authorization': `token ${GITHUB_TOKEN}`,
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(bodyEnvio)
-        },
-        timeout: 7000
-      }, res => {
-        res.on('data', () => {});
-        res.on('end', () => {
-          console.log('[TUNNEL] Endereço público sincronizado no GitHub:', urlTunnel);
-          resolve();
+      const statusPut = await new Promise(resolve => {
+        const req = https.request({
+          hostname: 'api.github.com',
+          path: `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/tunnel_active.json`,
+          method: 'PUT',
+          headers: {
+            'User-Agent': 'ManosTech-System',
+            'Authorization': `token ${GITHUB_TOKEN}`,
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(bodyEnvio)
+          },
+          timeout: 12000
+        }, res => {
+          res.on('data', () => {});
+          res.on('end', () => resolve(res.statusCode));
         });
+        req.on('error', (e) => resolve('ERR:' + e.message));
+        req.on('timeout', () => {
+          req.destroy();
+          resolve('TIMEOUT');
+        });
+        req.write(bodyEnvio);
+        req.end();
       });
-      req.on('error', (e) => {
-        console.warn('[TUNNEL] Falha ao publicar no GitHub:', e.message);
-        resolve();
-      });
-      req.on('timeout', () => {
-        req.destroy();
-        console.warn('[TUNNEL] Timeout ao publicar no GitHub');
-        resolve();
-      });
-      req.write(bodyEnvio);
-      req.end();
-    });
-  } catch (err) {
-    console.warn('[TUNNEL] Erro ao sincronizar GitHub:', err.message);
+
+      if (typeof statusPut === 'number' && statusPut >= 200 && statusPut < 300) {
+        // Verificação: lê o arquivo publicado de volta e confere se a URL é a nova.
+        const conferido = await new Promise(resolve => {
+          const vReq = https.get(`https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/main/tunnel_active.json?t=${Date.now()}`, { timeout: 10000 }, res => {
+            let b = '';
+            res.on('data', c => b += c);
+            res.on('end', () => {
+              try { resolve(JSON.parse(b).url === urlTunnel); } catch { resolve(false); }
+            });
+          });
+          vReq.on('error', () => resolve(false));
+          vReq.on('timeout', () => { vReq.destroy(); resolve(false); });
+        });
+        if (conferido) {
+          ultimoPublish = { ok: true, at: new Date().toISOString(), erro: null };
+          console.log('[TUNNEL] Endereço público sincronizado e conferido no GitHub:', urlTunnel);
+          return;
+        }
+        throw new Error('publicação não apareceu na leitura de volta');
+      }
+      throw new Error('GitHub respondeu HTTP ' + statusPut);
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      console.warn(`[TUNNEL] Publicação no GitHub falhou (tentativa ${tentativa}/3): ${msg}`);
+      if (tentativa < 3) {
+        await sleep(tentativa === 1 ? 2000 : 5000);
+      } else {
+        ultimoPublish = { ok: false, at: new Date().toISOString(), erro: msg };
+        console.warn('[TUNNEL] Não foi possível publicar o túnel ativo no GitHub. O celular só vai reconectar sozinho depois que o endereço for publicado — escaneie o QR na tela do PC para conectar.');
+      }
+    }
   }
 }
 
@@ -180,6 +208,22 @@ function notificar(url) {
   for (const fn of listeners) {
     try { fn(url); } catch (e) { console.error('[TUNNEL] Erro no listener:', e); }
   }
+}
+
+// URL pública do túnel FIXO (não muda entre reaberturas): env CLOUDFLARE_TUNNEL_URL
+// ou arquivo tunnel_url_fixa.txt (mesmos locais do token). Ex.: https://quiosque.exemplo.com
+function obterUrlFixa() {
+  const deEnv = (process.env.CLOUDFLARE_TUNNEL_URL || '').trim();
+  if (deEnv) return deEnv.replace(/\/$/, '');
+  for (const p of [path.join(DATA_DIR, 'tunnel_url_fixa.txt'), path.join(__dirname, 'tunnel_url_fixa.txt')]) {
+    try {
+      if (fs.existsSync(p)) {
+        const lida = fs.readFileSync(p, 'utf8').trim().replace(/\/$/, '');
+        if (lida) return lida;
+      }
+    } catch {}
+  }
+  return '';
 }
 
 async function iniciar(porta = 3000) {
@@ -212,6 +256,19 @@ async function iniciar(porta = 3000) {
     }
   }
 
+  // Túnel FIXO: a URL pública é fixa e conhecida de antemão (não muda a cada abertura).
+  // Ela vira a URL corrente desde o início, para o QR e o status usarem.
+  if (tokenFixo) {
+    tunnelFixo = true;
+    const urlFixa = obterUrlFixa();
+    if (urlFixa) {
+      currentTunnelUrl = urlFixa;
+      console.log('[TUNNEL] Túnel fixo configurado:', urlFixa);
+    } else {
+      console.warn('[TUNNEL] Token de túnel fixo encontrado, mas nenhuma URL fixa configurada. Crie tunnel_url_fixa.txt (ou use CLOUDFLARE_TUNNEL_URL) com o endereço público do túnel.');
+    }
+  }
+
   const argsTunnel = tokenFixo
     ? ['tunnel', 'run', '--token', tokenFixo]
     : ['tunnel', '--url', `http://localhost:${porta}`];
@@ -228,10 +285,11 @@ async function iniciar(porta = 3000) {
       const texto = data.toString();
       if (tokenFixo && texto.includes('Registered tunnel connection') && tunnelStatus !== 'online') {
         tunnelStatus = 'online';
-        console.log('[TUNNEL] Túnel fixo Cloudflare conectado!');
+        console.log('[TUNNEL] Túnel fixo Cloudflare conectado!' + (currentTunnelUrl ? ' ' + currentTunnelUrl : ''));
         if (currentTunnelUrl) notificar(currentTunnelUrl);
         return;
       }
+      if (tunnelFixo) return; // Modo fixo: ignora qualquer outra saída do processo (nunca troca a URL fixa).
       const match = texto.match(/https:\/\/[a-zA-Z0-9-]+\.trycloudflare\.com/);
       if (match) {
         const urlCapturada = match[0];
@@ -294,7 +352,9 @@ function obterStatus() {
   return {
     status: tunnelStatus,
     url: currentTunnelUrl,
-    urlMobile: currentTunnelUrl ? `${currentTunnelUrl}/mobile.html` : ''
+    urlMobile: currentTunnelUrl ? `${currentTunnelUrl}/mobile.html` : '',
+    fixo: tunnelFixo,
+    ultimoPublish: { ...ultimoPublish }
   };
 }
 
