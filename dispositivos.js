@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const { DATA_DIR } = require('./pasta-dados.js');
 
 const DISPOSITIVOS_FILE = path.join(DATA_DIR, 'dispositivos.json');
+const TOKENS_FILE = path.join(DATA_DIR, 'tokens-pareamento.json');
 
 try {
   if (!fs.existsSync(DATA_DIR)) {
@@ -22,8 +23,48 @@ try {
   }
 } catch (e) {}
 
-// Chaves temporárias de pareamento QR Code ativas (válidas por 15 minutos)
+// Chaves temporárias de pareamento QR Code ativas (válidas por 15 minutos).
+// 2.5.41 — PERSISTIDAS EM DISCO (tokens-pareamento.json), não só em memória:
+// o token morria quando o servidor reiniciava (ex.: ao instalar uma versão
+// nova), e o QR Code exibido no PC passava a dar "expirado ou inválido"
+// mesmo sendo recém-gerado. Em disco, o token sobrevive ao restart e vale
+// para qualquer instância do servidor no mesmo PC (mesma pasta de dados).
 const tokensPareamento = new Map();
+
+function carregarTokensDisco() {
+  try {
+    if (fs.existsSync(TOKENS_FILE)) {
+      const obj = JSON.parse(fs.readFileSync(TOKENS_FILE, 'utf8'));
+      if (obj && typeof obj === 'object') return obj;
+    }
+  } catch (err) {
+    console.warn('[DISPOSITIVOS] Erro ao ler tokens-pareamento.json:', err.message);
+  }
+  return {};
+}
+
+function salvarTokensDisco() {
+  try {
+    const obj = {};
+    for (const [token, info] of tokensPareamento.entries()) obj[token] = info;
+    fs.writeFileSync(TOKENS_FILE, JSON.stringify(obj, null, 2), 'utf8');
+  } catch (err) {
+    console.error('[DISPOSITIVOS] Erro ao salvar tokens-pareamento.json:', err.message);
+  }
+}
+
+function sincronizarTokensDoDisco() {
+  const obj = carregarTokensDisco();
+  const agora = Date.now();
+  let mudou = false;
+  for (const [token, info] of Object.entries(obj)) {
+    if (info && info.expiraEm && agora <= info.expiraEm && !tokensPareamento.has(token)) {
+      tokensPareamento.set(token, info);
+      mudou = true;
+    }
+  }
+  return mudou;
+}
 
 function carregarDispositivos() {
   try {
@@ -54,16 +95,34 @@ function gerarTokenPareamento() {
     criadoEm: Date.now(),
     expiraEm: Date.now() + 15 * 60 * 1000 // 15 minutos
   });
+  salvarTokensDisco();
   return token;
 }
 
 function limparTokensExpirados() {
   const agora = Date.now();
+  let mudou = false;
   for (const [token, info] of tokensPareamento.entries()) {
     if (agora > info.expiraEm) {
       tokensPareamento.delete(token);
+      mudou = true;
     }
   }
+  // Também limpa o arquivo em disco (tokens de outra instância/restart)
+  try {
+    const obj = carregarTokensDisco();
+    let mudouDisco = false;
+    for (const [token, info] of Object.entries(obj)) {
+      if (!info || !info.expiraEm || agora > info.expiraEm) {
+        delete obj[token];
+        mudouDisco = true;
+      }
+    }
+    if (mudouDisco) {
+      fs.writeFileSync(TOKENS_FILE, JSON.stringify(obj, null, 2), 'utf8');
+    }
+  } catch {}
+  if (mudou) salvarTokensDisco();
 }
 
 /**
@@ -97,13 +156,18 @@ function parseUserAgent(ua = '') {
 function registrarDispositivo({ tokenPareamento, userAgent, ip = '127.0.0.1', nomePersonalizado = '' }) {
   limparTokensExpirados();
 
-  // Verifica se o token de pareamento é válido
+  // Verifica se o token de pareamento é válido (memória primeiro; se não
+  // estiver, busca no disco — cobre restart e outra instância do servidor).
+  if (!tokensPareamento.has(tokenPareamento)) {
+    sincronizarTokensDoDisco();
+  }
   if (!tokensPareamento.has(tokenPareamento)) {
     throw new Error('QR Code expirado ou inválido. Por favor, gere um novo no computador.');
   }
 
-  // Remove o token de pareamento para uso único
+  // Remove o token de pareamento para uso único (memória + disco)
   tokensPareamento.delete(tokenPareamento);
+  salvarTokensDisco();
 
   const lista = carregarDispositivos();
   const sessionToken = 'sess_' + crypto.randomBytes(24).toString('hex');
