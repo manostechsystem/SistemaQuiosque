@@ -72,6 +72,234 @@ function agendarBackupNuvem() {
   }, 1500);
 }
 
+/* ============================================================================
+   PUSH NOTIFICATIONS (Web Push / VAPID) — v2.5.28
+   O PC é o servidor de push: quando há venda nova ou estoque mínimo, ele
+   envia a notificação direto para o push service (Google/Apple) de cada
+   aparelho inscrito. O PWA no iPhone recebe mesmo com o app fechado.
+   - Chaves VAPID: geradas UMA vez e guardadas em dados/vapid.json (nunca no
+     repositório — ver .gitignore). Sem elas não há push.
+   - Inscrições: dados/push-subscriptions.json (arquivo separado do pdv.json
+     DE PROPÓSITO: o cliente reconstrói o pdv.json campo a campo ao salvar e
+     apagaria qualquer chave desconhecida — ver db.js carregar()).
+   - Estado (ids já notificados): dados/push-estado.json — evita repetir o
+     push da mesma venda/alerta quando o mesmo banco é sincronizado de novo.
+   ========================================================================== */
+let webPush = null;
+try {
+  webPush = require('web-push');
+} catch (e) {
+  console.warn('[PUSH] web-push não disponível — notificações push desativadas:', e.message);
+}
+
+const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
+const PUSH_SUBS_FILE = path.join(DATA_DIR, 'push-subscriptions.json');
+const PUSH_ESTADO_FILE = path.join(DATA_DIR, 'push-estado.json');
+const PUSH_ASSUNTO_VAPID = 'https://quiosque.manostech-system.com.br';
+
+function obterChavesVapid() {
+  if (!webPush) return null;
+  try {
+    if (fs.existsSync(VAPID_FILE)) {
+      const chaves = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8'));
+      if (chaves.publicKey && chaves.privateKey) {
+        webPush.setVapidDetails(PUSH_ASSUNTO_VAPID, chaves.publicKey, chaves.privateKey);
+        return chaves;
+      }
+    }
+  } catch (e) {
+    console.warn('[PUSH] vapid.json inválido, gerando novas chaves:', e.message);
+  }
+  try {
+    const chaves = webPush.generateVAPIDKeys();
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(VAPID_FILE, JSON.stringify(chaves, null, 2), { encoding: 'utf8', mode: 0o600 });
+    webPush.setVapidDetails(PUSH_ASSUNTO_VAPID, chaves.publicKey, chaves.privateKey);
+    console.log('[PUSH] Chaves VAPID geradas e guardadas em', VAPID_FILE);
+    return chaves;
+  } catch (e) {
+    console.warn('[PUSH] Falha ao gerar/guardar chaves VAPID:', e.message);
+    return null;
+  }
+}
+
+function carregarInscricoesPush() {
+  try {
+    if (!fs.existsSync(PUSH_SUBS_FILE)) return [];
+    const lista = JSON.parse(fs.readFileSync(PUSH_SUBS_FILE, 'utf8'));
+    return Array.isArray(lista) ? lista.filter(s => s && typeof s.endpoint === 'string' && s.keys && s.keys.p256dh && s.keys.auth) : [];
+  } catch (e) {
+    console.warn('[PUSH] Falha ao ler inscrições:', e.message);
+    return [];
+  }
+}
+
+function salvarInscricoesPush(lista) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(PUSH_SUBS_FILE, JSON.stringify(lista, null, 2), 'utf8');
+  } catch (e) {
+    console.warn('[PUSH] Falha ao guardar inscrições:', e.message);
+  }
+}
+
+function carregarEstadoPush() {
+  try {
+    if (!fs.existsSync(PUSH_ESTADO_FILE)) return { vendasNotificadas: [], alertasNotificados: [] };
+    const estado = JSON.parse(fs.readFileSync(PUSH_ESTADO_FILE, 'utf8'));
+    return {
+      vendasNotificadas: Array.isArray(estado.vendasNotificadas) ? estado.vendasNotificadas : [],
+      alertasNotificados: Array.isArray(estado.alertasNotificados) ? estado.alertasNotificados : []
+    };
+  } catch {
+    return { vendasNotificadas: [], alertasNotificados: [] };
+  }
+}
+
+function salvarEstadoPush(estado) {
+  try {
+    // Guarda só os últimos 1000 ids de cada tipo para o arquivo não crescer sem fim
+    estado.vendasNotificadas = (estado.vendasNotificadas || []).slice(-1000);
+    estado.alertasNotificados = (estado.alertasNotificados || []).slice(-1000);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(PUSH_ESTADO_FILE, JSON.stringify(estado, null, 2), 'utf8');
+  } catch (e) {
+    console.warn('[PUSH] Falha ao guardar estado:', e.message);
+  }
+}
+
+function formatarReal(valor) {
+  try {
+    return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  } catch {
+    return 'R$ ' + (Number(valor || 0).toFixed(2).replace('.', ','));
+  }
+}
+
+// Fila serializada: evita duas leituras/escritas concorrentes do arquivo de inscrições
+let filaEnvioPush = Promise.resolve();
+function enfileirarEnvioPush(fn) {
+  filaEnvioPush = filaEnvioPush.then(fn).catch(err => console.warn('[PUSH] Erro no envio:', err.message));
+  return filaEnvioPush;
+}
+
+function enviarPushParaTodos(payload) {
+  if (!webPush || !obterChavesVapid()) {
+    console.warn('[PUSH] Envio ignorado: VAPID indisponível.');
+    return Promise.resolve({ enviados: 0, removidas: 0, total: 0 });
+  }
+  return enfileirarEnvioPush(async () => {
+    const inscricoes = carregarInscricoesPush();
+    if (!inscricoes.length) return { enviados: 0, removidas: 0, total: 0 };
+    const corpo = JSON.stringify(payload);
+    let enviados = 0;
+    const vivas = [];
+    for (const insc of inscricoes) {
+      try {
+        await webPush.sendNotification(insc, corpo, { TTL: 86400, urgency: 'high' });
+        enviados++;
+        vivas.push(insc);
+      } catch (err) {
+        // 404/410 = inscrição morta (app desinstalado, permissão revogada): remove
+        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+          console.log('[PUSH] Inscrição morta removida:', String(insc.endpoint).slice(0, 60));
+        } else {
+          console.warn('[PUSH] Falha ao enviar para', String(insc.endpoint).slice(0, 60) + ':', err && err.message);
+          vivas.push(insc); // erro transitório: mantém a inscrição
+        }
+      }
+    }
+    const removidas = inscricoes.length - vivas.length;
+    if (removidas > 0) salvarInscricoesPush(vivas);
+    console.log(`[PUSH] "${payload.titulo}" — enviados: ${enviados}/${inscricoes.length}, removidas: ${removidas}`);
+    return { enviados, removidas, total: inscricoes.length };
+  });
+}
+
+function notificarVenda(venda) {
+  if (!venda || !venda.id) return;
+  const estado = carregarEstadoPush();
+  if (estado.vendasNotificadas.includes(venda.id)) return; // já notificada
+  estado.vendasNotificadas.push(venda.id);
+  salvarEstadoPush(estado);
+  const detalhe = [venda.cliente ? String(venda.cliente) : '', venda.operador ? 'por ' + venda.operador : '']
+    .filter(Boolean).join(' ');
+  enviarPushParaTodos({
+    titulo: '💰 Nova venda — ' + formatarReal(venda.total),
+    corpo: 'Pagamento: ' + (venda.pagamento || '—') + (detalhe ? ' · ' + detalhe : ''),
+    tag: 'venda-' + venda.id,
+    url: 'mobile.html'
+  });
+}
+
+function notificarAlertaEstoque(alerta) {
+  if (!alerta || !alerta.id) return;
+  const estado = carregarEstadoPush();
+  if (estado.alertasNotificados.includes(alerta.id)) return; // já notificado
+  estado.alertasNotificados.push(alerta.id);
+  salvarEstadoPush(estado);
+  enviarPushParaTodos({
+    titulo: '⚠️ Estoque baixo: ' + alerta.produtoNome,
+    corpo: 'Restam ' + alerta.estoqueAtual + ' (mínimo ' + alerta.estoqueMinimo + ')',
+    tag: 'alerta-' + alerta.id,
+    url: 'mobile.html'
+  });
+}
+
+// Compara o banco anterior com o novo e dispara push só para eventos novos
+function detectarEventosPush(dbAntes, dbDepois) {
+  try {
+    const vendasAntes = new Set(((dbAntes && dbAntes.vendas) || []).map(v => v && v.id).filter(Boolean));
+    const alertasAntes = new Set(((dbAntes && dbAntes.alertasEstoque) || []).map(a => a && a.id).filter(Boolean));
+    ((dbDepois && dbDepois.vendas) || []).forEach(v => {
+      if (v && v.id && !vendasAntes.has(v.id)) notificarVenda(v);
+    });
+    ((dbDepois && dbDepois.alertasEstoque) || []).forEach(a => {
+      if (a && a.id && !alertasAntes.has(a.id)) notificarAlertaEstoque(a);
+    });
+  } catch (e) {
+    console.warn('[PUSH] Falha ao detectar eventos:', e.message);
+  }
+}
+
+// Espelho da verificarAlertasEstoque() do db.js (1 alerta por produto por dia),
+// para o servidor gerar o alerta quando o garçom baixa o estoque sem passar pelo PC
+function gerarAlertasEstoqueServidor(db) {
+  const novos = [];
+  try {
+    if (!db.alertasEstoque) db.alertasEstoque = [];
+    const hojeStr = new Date().toISOString().slice(0, 10);
+    (db.produtos || []).filter(p => p.controlaEstoque).forEach(p => {
+      const min = p.estoqueMinimo != null && !isNaN(p.estoqueMinimo) ? Number(p.estoqueMinimo) : 5;
+      if (Number(p.estoque) <= min) {
+        const jaRegistrouHoje = db.alertasEstoque.some(a =>
+          a.produtoId === p.id && a.data && String(a.data).slice(0, 10) === hojeStr
+        );
+        if (!jaRegistrouHoje) {
+          const alerta = {
+            id: 'alt-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            data: new Date().toISOString(),
+            produtoId: p.id,
+            produtoNome: p.nome,
+            categoriaId: p.categoriaId,
+            estoqueAtual: Number(p.estoque) || 0,
+            estoqueMinimo: min,
+            urgencia: Number(p.estoque) <= 0 ? 'zerado' : 'baixo'
+          };
+          db.alertasEstoque.unshift(alerta);
+          novos.push(alerta);
+        }
+      }
+    });
+  } catch (e) {
+    console.warn('[PUSH] Falha ao gerar alertas de estoque:', e.message);
+  }
+  return novos;
+}
+
+// Gera as chaves na subida do servidor para o push já nascer pronto
+obterChavesVapid();
+
 const server = http.createServer((req, res) => {
   // CORS para permitir acesso local, tunneling ou subdomínios
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -348,7 +576,7 @@ const server = http.createServer((req, res) => {
             preco,
             qtd,
             obs: (it.obs || '').trim(),
-            vaiParaCozinha,
+            vaiParaCozinha: vaiCozinha,
             adicionadoEm: agoraIso,
             garcom: garcom || cmd.garcom
           };
@@ -374,6 +602,10 @@ const server = http.createServer((req, res) => {
         });
 
         cmd.total = Math.round(cmd.itens.reduce((s, i) => s + (i.preco * i.qtd), 0) * 100) / 100;
+
+        // Baixou o estoque: gera alerta (1 por produto por dia) e dispara push
+        const novosAlertas = gerarAlertasEstoqueServidor(db);
+        novosAlertas.forEach(a => notificarAlertaEstoque(a));
 
         fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
 
@@ -454,6 +686,9 @@ const server = http.createServer((req, res) => {
 
         // Remove das comandas ativas
         db.comandasAbertas.splice(cmdIndex, 1);
+
+        // Venda nova: dispara push (o estado evita repetir se o mesmo banco for sincronizado de novo)
+        notificarVenda(venda);
 
         fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), 'utf8');
 
@@ -673,10 +908,18 @@ const server = http.createServer((req, res) => {
       req.on('end', () => {
         try {
           const dadosNovo = JSON.parse(corpo); // valida se é JSON válido
+          // Guarda o banco anterior para detectar vendas/alertas novos e disparar push
+          let dbAntes = null;
+          try {
+            if (fs.existsSync(DATA_FILE)) dbAntes = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+          } catch {}
           fs.mkdirSync(DATA_DIR, { recursive: true });
           const tmp = DATA_FILE + '.tmp';
           fs.writeFileSync(tmp, corpo, 'utf8');
           fs.renameSync(tmp, DATA_FILE);
+
+          // Venda nova no PC ou no celular, e alerta de estoque novo: push automático
+          detectarEventosPush(dbAntes, dadosNovo);
 
           // Verifica se houve fechamento de caixa para disparo automático de backup
           const caixaFechouRecente = Array.isArray(dadosNovo.caixas) && dadosNovo.caixas.some(c => {
@@ -700,6 +943,99 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
+  }
+
+  // Endpoints de Push Notifications (Web Push / VAPID) — v2.5.28
+  if (pathname === '/api/push/vapid-public-key' && req.method === 'GET') {
+    const chaves = obterChavesVapid();
+    if (!chaves) {
+      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, erro: 'Push indisponível neste servidor.' }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, publicKey: chaves.publicKey }));
+    return;
+  }
+
+  if (pathname === '/api/push/subscribe' && req.method === 'POST') {
+    let corpo = '';
+    req.on('data', c => corpo += c);
+    req.on('end', () => {
+      try {
+        const { subscription, aparelho } = JSON.parse(corpo || '{}');
+        if (!subscription || typeof subscription.endpoint !== 'string' || !/^https:\/\//.test(subscription.endpoint)) {
+          throw new Error('Inscrição inválida: endpoint ausente.');
+        }
+        if (!subscription.keys || !subscription.keys.p256dh || !subscription.keys.auth) {
+          throw new Error('Inscrição inválida: chaves ausentes.');
+        }
+        const lista = carregarInscricoesPush();
+        const existente = lista.find(s => s.endpoint === subscription.endpoint);
+        if (existente) {
+          existente.keys = subscription.keys;
+          existente.aparelho = String(aparelho || existente.aparelho || '').slice(0, 120);
+          existente.atualizadoEm = new Date().toISOString();
+        } else {
+          lista.push({
+            endpoint: subscription.endpoint,
+            keys: subscription.keys,
+            aparelho: String(aparelho || '').slice(0, 120),
+            criadoEm: new Date().toISOString()
+          });
+        }
+        salvarInscricoesPush(lista);
+        console.log('[PUSH] Aparelho inscrito:', String(aparelho || '?').slice(0, 60), '| total:', lista.length);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, total: lista.length }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, erro: err.message }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/push/unsubscribe' && req.method === 'POST') {
+    let corpo = '';
+    req.on('data', c => corpo += c);
+    req.on('end', () => {
+      try {
+        const { endpoint } = JSON.parse(corpo || '{}');
+        if (!endpoint) throw new Error('Endpoint não informado.');
+        const lista = carregarInscricoesPush().filter(s => s.endpoint !== endpoint);
+        salvarInscricoesPush(lista);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, total: lista.length }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, erro: err.message }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/push/test' && req.method === 'POST') {
+    let corpo = '';
+    req.on('data', c => corpo += c);
+    req.on('end', async () => {
+      try {
+        let dados = {};
+        try { dados = JSON.parse(corpo || '{}'); } catch {}
+        const resultado = await enviarPushParaTodos({
+          titulo: dados.titulo || '🔔 Teste de Push — ManosTech System',
+          corpo: dados.corpo || 'Se esta notificação chegou com o app fechado, o push automático está funcionando.',
+          tag: 'teste-push-' + Date.now(),
+          url: 'mobile.html'
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, ...resultado }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, erro: err.message }));
+      }
+    });
+    return;
   }
 
   // Endpoints da API de Backup & Disaster Recovery por CNPJ

@@ -1,6 +1,6 @@
 {
   "name": "manostech-sistema-quiosque",
-  "version": "2.5.27",
+  "version": "2.5.28",
   "description": "ManosTech System — PDV e Gestão Inteligente para Quiosques",
   "main": "main.js",
   "author": "ManosTech System",
@@ -69,6 +69,7 @@
   },
   "dependencies": {
     "jsqr": "^1.4.0",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "web-push": "^4.0.0"
   }
 }
