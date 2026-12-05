@@ -912,7 +912,7 @@
 
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.33)</span>
+          <span>Atualizações (v2.5.34)</span>
         </button>
       </div>
 
@@ -3212,6 +3212,32 @@
           const resp = await fetch('/api/db', { cache: 'no-store', signal: ctrl.signal });
           clearTimeout(timer);
           if (resp.ok) return; // Servidor atual está vivo e respondendo!
+        } catch {}
+
+        // Túnel FIXO: o endereço quiosque.manostech-system.com.br nunca muda.
+        // Se o celular está num endereço antigo/morto (ex: link aleatório de
+        // antes do túnel fixo), ele volta sozinho para o endereço fixo — sem
+        // precisar escanear o QR Code de novo. (O tunnel_active.json do
+        // GitHub está parado desde 16/11 com o link antigo, por isso o
+        // celular ficava offline mesmo com o app aberto.)
+        try {
+          const TUNEL_FIXO = 'https://quiosque.manostech-system.com.br';
+          if (!window.location.origin.includes('quiosque.manostech-system.com.br')) {
+            for (let tentativa = 1; tentativa <= 2; tentativa++) {
+              try {
+                const ctrlF = new AbortController();
+                const timerF = setTimeout(() => ctrlF.abort(), 4000);
+                const testeFixo = await fetch(`${TUNEL_FIXO}/api/app-version`, { mode: 'cors', signal: ctrlF.signal });
+                clearTimeout(timerF);
+                if (testeFixo.ok) {
+                  console.log('[AUTO-RECONNECT] Redirecionando para o túnel fixo:', TUNEL_FIXO);
+                  window.location.replace(`${TUNEL_FIXO}/mobile.html${window.location.search}`);
+                  return;
+                }
+              } catch {}
+              if (tentativa === 1) await new Promise(r => setTimeout(r, 1000));
+            }
+          }
         } catch {}
 
         try {
