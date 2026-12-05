@@ -66,11 +66,22 @@ function agendarBackupNuvem() {
 }
 
 function salvarDados(dados) {
+  // Lê o banco anterior para detectar vendas/alertas novos e avisar o celular
+  // na hora: antes o push só disparava no POST /api/db, então a venda feita
+  // no PC só notificava quando algum celular sincronizava — esse era o atraso.
+  let dbAntes = null;
+  try { if (fs.existsSync(DATA_FILE)) dbAntes = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch {}
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = DATA_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(dados));
   fs.renameSync(tmp, DATA_FILE);
   agendarBackupNuvem();
+  try {
+    const servidor = require('./server.js');
+    if (servidor && typeof servidor.detectarEventosPush === 'function') {
+      servidor.detectarEventosPush(dbAntes, dados);
+    }
+  } catch {}
   return true;
 }
 
@@ -123,6 +134,13 @@ ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impre
   });
   try {
     await janela.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    // A impressão silenciosa disparava antes de a página terminar de montar
+    // o layout e saía em branco (o papel só avançava um pouco e parava). Com
+    // a janela de escolha (2.5.29) isso não aparecia, porque o diálogo dava
+    // tempo de a página ficar pronta. Espera as fontes e dá um respiro para
+    // o renderizador pintar antes de imprimir.
+    try { await janela.webContents.executeJavaScript('document.fonts ? document.fonts.ready : 0'); } catch {}
+    await new Promise(r => setTimeout(r, 400));
     const opcoes = {
       silent: !!silencioso,
       printBackground: true,

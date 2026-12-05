@@ -192,22 +192,28 @@ function enviarPushParaTodos(payload) {
     const inscricoes = carregarInscricoesPush();
     if (!inscricoes.length) return { enviados: 0, removidas: 0, total: 0 };
     const corpo = JSON.stringify(payload);
-    let enviados = 0;
-    const vivas = [];
-    for (const insc of inscricoes) {
+    // Envia para todos em paralelo (antes era um por vez, em série): com
+    // mais de um celular inscrito, o último da fila esperava os anteriores.
+    const resultados = await Promise.allSettled(inscricoes.map(async (insc) => {
       try {
         await webPush.sendNotification(insc, corpo, { TTL: 86400, urgency: 'high' });
-        enviados++;
-        vivas.push(insc);
+        return { insc, ok: true };
       } catch (err) {
         // 404/410 = inscrição morta (app desinstalado, permissão revogada): remove
         if (err && (err.statusCode === 404 || err.statusCode === 410)) {
           console.log('[PUSH] Inscrição morta removida:', String(insc.endpoint).slice(0, 60));
-        } else {
-          console.warn('[PUSH] Falha ao enviar para', String(insc.endpoint).slice(0, 60) + ':', err && err.message);
-          vivas.push(insc); // erro transitório: mantém a inscrição
+          return { insc, ok: false, morta: true };
         }
+        console.warn('[PUSH] Falha ao enviar para', String(insc.endpoint).slice(0, 60) + ':', err && err.message);
+        return { insc, ok: false, morta: false }; // erro transitório: mantém a inscrição
       }
+    }));
+    let enviados = 0;
+    const vivas = [];
+    for (const r of resultados) {
+      const v = r.status === 'fulfilled' ? r.value : { ok: false, morta: false };
+      if (v.ok) { enviados++; vivas.push(v.insc); }
+      else if (!v.morta) vivas.push(v.insc);
     }
     const removidas = inscricoes.length - vivas.length;
     if (removidas > 0) salvarInscricoesPush(vivas);
@@ -261,6 +267,10 @@ function detectarEventosPush(dbAntes, dbDepois) {
     console.warn('[PUSH] Falha ao detectar eventos:', e.message);
   }
 }
+
+// Exporta a detecção de eventos para o processo principal (main.js): quando o
+// PC salva uma venda, o push dispara na hora, sem esperar a sincronização.
+module.exports = { detectarEventosPush };
 
 // Espelho da verificarAlertasEstoque() do db.js (1 alerta por produto por dia),
 // para o servidor gerar o alerta quando o garçom baixa o estoque sem passar pelo PC
