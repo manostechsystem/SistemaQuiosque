@@ -67,8 +67,50 @@ if (!window.pdv) {
     return ultimoHostDescoberto; // GitHub falhou agora: mantém o último conhecido
   }
 
+  // Revisão do banco conhecida por este aparelho (R3): o sync consulta
+  // /api/db-revisao (leve) e só baixa o pdv.json inteiro quando mudar.
+  let revisaoConhecida = null;
+  let hashBancoConhecido = null;
+  try {
+    const revSalva = JSON.parse(localStorage.getItem('manostech_db_revisao') || 'null');
+    if (revSalva && typeof revSalva === 'object') { revisaoConhecida = revSalva.revisao; hashBancoConhecido = revSalva.hash; }
+    else revisaoConhecida = revSalva;
+  } catch {}
+  function guardarRevisaoBanco(revisao, hash) {
+    revisaoConhecida = revisao;
+    if (hash != null) hashBancoConhecido = hash;
+    try { localStorage.setItem('manostech_db_revisao', JSON.stringify({ revisao, hash: hashBancoConhecido || null })); } catch {}
+  }
+
+  async function consultarRevisaoBanco() {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2000);
+      const resp = await fetch('/api/db-revisao', { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!resp.ok) return null;
+      return await resp.json();
+    } catch { return null; }
+  }
+
   window.pdv = {
     ler: async () => {
+      // CAMADA 0 (leve): revisão inalterada + cópia local salva = sem
+      // baixar o arquivo inteiro a cada sync (3 s PC / 6 s celular).
+      try {
+        const rev = await consultarRevisaoBanco();
+        if (rev && rev.ok && revisaoConhecida != null && rev.revisao === revisaoConhecida && (!rev.hash || !hashBancoConhecido || rev.hash === hashBancoConhecido)) {
+          const local = localStorage.getItem(STORAGE_KEY);
+          if (local) {
+            const dadosLocais = JSON.parse(local);
+            if (dadosLocais && (dadosLocais.produtos || dadosLocais.categorias || dadosLocais.config)) {
+              atualizarStatusConexao('pc');
+              return dadosLocais;
+            }
+          }
+        }
+        if (rev && rev.ok) guardarRevisaoBanco(rev.revisao, rev.hash);
+      } catch {}
       // CAMADA 1: Tenta sincronizar com o computador da loja (PC principal via túnel ativo ou rede local)
       try {
         const hostAtivo = await obterHostAtivo();
@@ -86,6 +128,7 @@ if (!window.pdv) {
             if (resp.ok) {
               const dados = await resp.json();
               if (dados && (dados.produtos?.length || dados.categorias?.length || dados.config)) {
+                if (dados._revisao != null) guardarRevisaoBanco(dados._revisao, null);
                 try { localStorage.setItem(STORAGE_KEY, JSON.stringify(dados)); } catch {}
                 atualizarStatusConexao('pc');
                 descarregarPendenciasPc();
@@ -204,13 +247,34 @@ if (!window.pdv) {
             const resp = await fetch(u, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(dados),
+              body: JSON.stringify({ ...dados, revisaoBase: revisaoConhecida }),
               signal: ctrl.signal,
               mode: 'cors'
             });
             clearTimeout(timer);
+            if (resp.status === 409) {
+              // Outro aparelho escreveu antes: recarrega o dado atual e
+              // avisa o usuário para refazer a ação (sem descartar nada
+              // silenciosamente).
+              try {
+                const conflito = await resp.json();
+                if (conflito && conflito.dados) {
+                  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(conflito.dados)); } catch {}
+                  if (conflito.dados._revisao != null) guardarRevisaoBanco(conflito.dados._revisao, null);
+                  window.__dbConflito = true;
+                  try { window.dispatchEvent(new CustomEvent('manostech:db-conflito', { detail: { erro: conflito.erro || '' } })); } catch {}
+                  alert('O banco foi atualizado por outro aparelho. Os dados foram recarregados — refaça a ação.');
+                }
+              } catch {}
+              salvouPc = true; // não é falha de rede: não tenta a nuvem por cima
+              break;
+            }
             if (resp.ok) {
               salvouPc = true;
+              try {
+                const resSalvar = await resp.clone().json();
+                if (resSalvar && resSalvar.revisao != null) guardarRevisaoBanco(resSalvar.revisao, null);
+              } catch {}
               localStorage.removeItem(PENDENCIAS_KEY);
               atualizarStatusConexao('pc');
               break;

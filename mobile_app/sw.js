@@ -1,5 +1,5 @@
 // Service Worker do ManosTech System — Offline PWA Engine & Push Notifications
-const CACHE_NAME = 'manostech-pwa-v2.5.35';
+const CACHE_NAME = 'manostech-pwa-v2.5.36';
 const ASSETS_STATICOS = [
   './',
   'mobile.html',
@@ -16,7 +16,6 @@ const ASSETS_STATICOS = [
   'assets/som-estoque-critico.mp3',
   'assets/som-venda-personalizado.mp3',
   'assets/som-venda-voz.mp3',
-  'assets/jsQR.js'
 ];
 
 // Instalação: Pré-armazena em cache o núcleo da aplicação

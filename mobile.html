@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>ManosTech System</title>
-  <meta name="theme-color" content="#2C1B10">
+  <meta name="theme-color" content="#23140A">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ManosTech System">
@@ -817,7 +817,6 @@
       box-shadow: 0 1px 4px rgba(0,0,0,0.1);
     }
   </style>
-  <script src="assets/jsQR.js"></script>
 </head>
 <body>
 
@@ -910,9 +909,14 @@
           <span>Mudar Tema (<b id="lbl-drawer-tema">ManosTech</b>)</span>
         </button>
 
+        <button class="drawer-item" id="btn-drawer-privacidade">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Conformidade &amp; LGPD</span>
+        </button>
+
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.35)</span>
+          <span>Atualizações (v2.5.36)</span>
         </button>
       </div>
 
@@ -950,7 +954,7 @@
             </div>
             <div id="qr-status-msg" style="font-size:12.5px;color:var(--tinta-suave);margin-bottom:12px;min-height:18px"></div>
             <button type="button" class="btn-acao" id="btn-ler-qrcode-mob" style="margin-top:0">
-              📷 Ler QR Code
+              Ler QR Code
             </button>
             <button type="button" class="btn-esqueci-link" id="btn-mostrar-login-manual" style="margin-top:14px;display:inline-block">
               Entrar com usuário e senha
@@ -991,12 +995,21 @@
               Usuário ou senha incorretos. Apenas Administrador.
             </div>
 
+            <button type="button" class="btn-acao" id="btn-demo-preview" style="margin-top:14px;background:var(--primaria-leve);border:1.5px dashed var(--borda-forte);color:var(--mar);font-weight:800;font-size:13px;padding:12px;border-radius:12px">
+              Ver Modo Demonstração (Preview ao Vivo)
+            </button>
+
             <div id="login-bloqueio" class="aviso-erro-login" style="display:none;background:#FFF3CD;border-color:#FFEBAA;color:#856404">
               Muitas tentativas. Aguarde <span id="segundos-bloqueio">30</span>s.
             </div>
             <div style="text-align:center;margin-top:12px">
               <button type="button" class="btn-esqueci-link" id="btn-voltar-qr-mob">
                 ← Voltar para leitura de QR Code
+              </button>
+            </div>
+            <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--borda);text-align:center;font-size:11px;color:var(--tinta-3);line-height:1.5">
+              <button type="button" id="btn-abrir-privacidade-login" style="background:none;border:none;color:var(--primaria-forte);text-decoration:underline;font-size:11px;font-weight:700;cursor:pointer">
+                Privacidade, Termos &amp; LGPD
               </button>
             </div>
           </form>
@@ -1094,6 +1107,23 @@
         <span class="badge-estoque badge-estoque--ok" style="font-size:12.5px" id="home-badge-status-caixa">
           Caixa Ativo
         </span>
+      </div>
+
+      <!-- Banner de solicitação de push (mostrado enquanto a permissão estiver pendente) -->
+      <div class="alerta-card" id="banner-solicitar-push" hidden style="cursor:default">
+        <div class="alerta-card__topo">
+          <span class="alerta-card__tit" style="display:flex;align-items:center;gap:8px">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            Ative as notificações
+          </span>
+        </div>
+        <div class="alerta-card__desc">
+          Receba avisos de vendas e estoque baixo mesmo com o app fechado.
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button type="button" class="btn-acao" id="btn-banner-ativar-push" style="flex:1;margin-top:0;height:40px;font-size:13px;justify-content:center">Ativar notificações</button>
+          <button type="button" class="btn-secundario" id="btn-banner-push-fechar" style="height:40px;padding:0 14px;font-size:13px">Agora não</button>
+        </div>
       </div>
 
       <!-- Banner de Alerta Crítico (se houver estoque baixo) -->
@@ -1458,7 +1488,7 @@
         </div>
 
         <div id="mob-instrucao-final" style="font-size:11.5px;color:var(--tinta-3);font-weight:700">
-          ⚡ Ao concluir, o Android solicitará confirmação para instalar a atualização.
+          Ao concluir, o Android solicitará confirmação para instalar a atualização.
         </div>
       </div>
     </div>
@@ -1483,7 +1513,7 @@
         <!-- Identificação do Estabelecimento (Decreto 7.962/2013 / CDC Art. 31) -->
         <div style="background:var(--afundado);padding:10px 12px;border-radius:10px;border:1px solid var(--borda)">
           <div style="font-weight:800;color:var(--primaria-forte);font-size:11px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">
-            🏢 Identificação do Estabelecimento
+            Identificação do Estabelecimento
           </div>
           <div><b>Nome Comercial:</b> <span id="priv-nome-loja">ManosTech System</span></div>
           <div id="priv-razao-box"><b>Razão Social:</b> <span id="priv-razao-social">—</span></div>
@@ -1494,7 +1524,7 @@
 
         <!-- Minimização e LGPD -->
         <div>
-          <b style="color:var(--tinta)">🛡️ Princípio da Minimização (LGPD Art. 6º, III):</b>
+          <b style="color:var(--tinta)">Princípio da Minimização (LGPD Art. 6º, III):</b>
           <p style="margin:4px 0 0 0">
             Para o atendimento e pedidos nas mesas/quiosque, o sistema <b>não exige nem armazena dados pessoais</b> (como CPF, nome ou telefone). Os pedidos são vinculados unicamente ao número da comanda/mesa de consumo local.
           </p>
@@ -1502,7 +1532,7 @@
 
         <!-- Cookies e Armazenamento Local -->
         <div>
-          <b style="color:var(--tinta)">🍪 Armazenamento Local Estritamente Necessário (Guia ANPD):</b>
+          <b style="color:var(--tinta)">Armazenamento Local Estritamente Necessário (Guia ANPD):</b>
           <p style="margin:4px 0 0 0">
             Este aplicativo utiliza apenas memória local técnica (<code style="background:var(--afundado);padding:2px 4px;border-radius:4px">localStorage</code>) para manter a comanda ativa e preservar os itens adicionados ao carrinho durante sua permanência. Nenhum cookie de rastreamento publicitário ou de terceiros é utilizado.
           </p>
@@ -1510,7 +1540,7 @@
 
         <!-- Emissão Fiscal -->
         <div>
-          <b style="color:var(--tinta)">🧾 Emissão Fiscal & Transparência (Lei 12.741/2012):</b>
+          <b style="color:var(--tinta)">Emissão Fiscal & Transparência (Lei 12.741/2012):</b>
           <p style="margin:4px 0 0 0">
             A inclusão voluntária de CPF na nota fiscal atende exclusivamente ao Art. 7º, II da LGPD (cumprimento de obrigação legal tributária perante a SEFAZ). Os tributos aproximados federais e estaduais são calculados conforme a Lei da Transparência Fiscal.
           </p>
@@ -1518,7 +1548,7 @@
 
         <!-- Direitos do Titular -->
         <div>
-          <b style="color:var(--tinta)">⚖️ Direitos do Titular (LGPD Art. 18):</b>
+          <b style="color:var(--tinta)">Direitos do Titular (LGPD Art. 18):</b>
           <p style="margin:4px 0 0 0">
             Qualquer solicitação referente a dados de faturamento ou histórico pode ser exercida diretamente junto à gerência do quiosque ou pelos canais de contato informados.
           </p>
@@ -1925,12 +1955,19 @@
             userVisibleOnly: true,
             applicationServerKey: urlBase64ToUint8Array(dados.publicKey)
           });
-          const envio = await fetch('/api/push/subscribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subscription: insc.toJSON(), aparelho: nomeAparelho() })
-          });
-          if (!envio.ok) throw new Error('Não consegui registrar este aparelho no servidor do PC.');
+          try {
+            const envio = await fetch('/api/push/subscribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ subscription: insc.toJSON(), aparelho: nomeAparelho() })
+            });
+            if (!envio.ok) throw new Error('Não consegui registrar este aparelho no servidor do PC.');
+          } catch (errSub) {
+            // Sem confirmação do servidor, o subscribe local é desfeito:
+            // nada de mostrar "Ativada" sem o servidor saber do aparelho.
+            try { await insc.unsubscribe(); } catch {}
+            throw errSub;
+          }
           await atualizarStatusWebPush();
           dispararPush('Notificações Ativas!', 'Você receberá avisos de vendas e estoque baixo mesmo com o app fechado.');
           SomAlerta.tocar('sino');
@@ -1974,6 +2011,10 @@
         }
       }
 
+      const btnBannerPush = $('#btn-banner-ativar-push');
+      if (btnBannerPush) btnBannerPush.onclick = () => ativarWebPush();
+      const btnBannerFechar = $('#btn-banner-push-fechar');
+      if (btnBannerFechar) btnBannerFechar.onclick = () => { const b = $('#banner-solicitar-push'); if (b) b.hidden = true; };
       const btnAtivarPush = $('#btn-ativar-push');
       if (btnAtivarPush) btnAtivarPush.onclick = async () => {
         try {
@@ -2548,7 +2589,7 @@
           const ehPico = valor > 0 && valor === Math.max(...Object.values(contagemPorHora));
           return `
             <div class="coluna-hora" title="${h}h: ${DB.moeda(valor)}">
-              <div class="barra-hora ${ehPico ? 'pico' : ''}" style="height:${Math.max(perc, 5)}%"></div>
+              <div class="barra-hora ${ehPico ? 'pico' : ''}" style="height:${perc}%"></div>
               <span class="rotulo-hora">${h}</span>
             </div>
           `;
@@ -2581,7 +2622,7 @@
         vendasHoje.forEach(v => {
           (v.itens || []).forEach(i => {
             const p = DB.produto(i.produtoId);
-            const catId = p?.categoriaId || 'cat-bebidas';
+            const catId = (p?.categoriaId && vendasPorCat[p.categoriaId]) ? p.categoriaId : 'cat-outros';
             if (vendasPorCat[catId]) {
               vendasPorCat[catId].total += (i.preco * i.qtd);
               vendasPorCat[catId].qtd += i.qtd;
@@ -2612,9 +2653,10 @@
       function renderEstoque() {
         if (!estadoDB) return;
         const prods = DB.produtos().filter(p => p.controlaEstoque);
+        // KPI "Cadastrados": todos os produtos, não só os com estoque. 
         const alertas = DB.produtosAbaixoDoMinimo();
 
-        $('#kpi-total-prods').textContent = prods.length;
+        $('#kpi-total-prods').textContent = DB.produtos().length;
         $('#kpi-estoque-baixo').textContent = alertas.length;
 
         const badgeDrawer = $('#drawer-badge-alertas');
@@ -2898,8 +2940,10 @@
         renderFinanceiro();
 
         const agora = new Date();
-        $('#txt-hora-sync').textContent = `${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
-        $('#fin-relogio-ao-vivo').textContent = `Atualizado às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+        const elHoraSync = $('#txt-hora-sync');
+        if (elHoraSync) elHoraSync.textContent = `${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        const elRelogioFin = $('#fin-relogio-ao-vivo');
+        if (elRelogioFin) elRelogioFin.textContent = `Atualizado às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
       }
 
       $('#btn-recarregar').onclick = () => {
@@ -2928,28 +2972,40 @@
         }
       }
 
-      let VERSAO_LOCAL_APP = '2.5.26';
+      let VERSAO_LOCAL_APP = '2.5.36';
 
       async function verificarAtualizacoesApk(manual = false) {
         try {
           let dados = null;
-          // 1. Tenta API local/servidor
+          // 1. Tenta API local/servidor — a versão instalada é a do servidor
+          // (package.json), como o PDV faz; o literal é só o fallback.
           try {
             const resp = await fetch('/api/app-version', { cache: 'no-store' });
-            if (resp.ok) dados = await resp.json();
+            if (resp.ok) {
+              dados = await resp.json();
+              if (dados && dados.versao) VERSAO_LOCAL_APP = String(dados.versao).trim();
+            }
           } catch {}
 
-          // 2. Tenta GitHub Releases oficial
-          if (!dados || !dados.versao) {
+          // 2. Tenta GitHub Releases oficial — também quando a API local
+          // não tem APK para oferecer: a release pode ter o asset .apk.
+          if (!dados || !dados.versao || (!dados.downloadApkUrl && !dados.downloadUrl)) {
             try {
-              const respGh = await fetch('https://api.github.com/repos/manostechsystem/SistemaQuiosque/releases/latest', { cache: 'no-store' });
+              const ctrlGh = new AbortController();
+              const timerGh = setTimeout(() => ctrlGh.abort(), 8000);
+              const respGh = await fetch('https://api.github.com/repos/manostechsystem/SistemaQuiosque/releases/latest', { cache: 'no-store', signal: ctrlGh.signal });
+              clearTimeout(timerGh);
               if (respGh.ok) {
                 const rel = await respGh.json();
                 const v = (rel.tag_name || '').replace(/^v/, '').trim();
                 const assetApk = (rel.assets || []).find(a => a.name.endsWith('.apk'));
+                // Sem asset .apk na release, não oferecer download: a URL
+                // construída baixaria o HTML do 404 como .apk.
                 dados = {
                   versao: v,
-                  downloadUrl: assetApk ? assetApk.browser_download_url : `https://github.com/manostechsystem/SistemaQuiosque/releases/download/v${v}/ManosTech-System.apk`,
+                  downloadUrl: assetApk ? assetApk.browser_download_url : null,
+                  downloadApkUrl: assetApk ? assetApk.browser_download_url : null,
+                  temApk: !!assetApk,
                   notas: rel.body || 'Nova versão oficial do aplicativo ManosTech disponível com melhorias de sincronização e correções.'
                 };
               }
@@ -2964,6 +3020,14 @@
           const vRemota = dados.versao.trim();
           const precisaUpdate = compararVersoes(vRemota, VERSAO_LOCAL_APP) > 0;
 
+          if (precisaUpdate && !(dados.downloadApkUrl || dados.downloadUrl)) {
+            // Versão nova existe, mas a release não tem APK: não oferecer
+            // um download que não existe.
+            if (manual) alert(`A versão v${vRemota} está disponível, mas o APK ainda não foi publicado na release.`);
+            else console.log('[UPDATE] Nova versão sem APK na release:', vRemota);
+            return;
+          }
+
           if (precisaUpdate) {
             const modal = document.getElementById('modal-autoupdate');
             const badge = document.getElementById('autoupdate-versao-badge');
@@ -2974,13 +3038,14 @@
             const boxProgresso = document.getElementById('autoupdate-progresso-box');
 
             if (modal && badge && btnBaixar) {
-              badge.textContent = `v${VERSAO_LOCAL_APP} ➔ v${vRemota}`;
+              badge.textContent = `v${VERSAO_LOCAL_APP} → v${vRemota}`;
               if (notas && dados.notas) notas.textContent = dados.notas;
               if (btnFechar) btnFechar.onclick = () => { modal.style.display = 'none'; };
               if (boxBotoes) boxBotoes.style.display = 'flex';
               if (boxProgresso) boxProgresso.style.display = 'none';
 
-              const urlApkFinal = dados.downloadApkUrl || dados.downloadUrl || `https://github.com/manostechsystem/SistemaQuiosque/releases/download/v${vRemota}/ManosTech-System.apk`;
+              const urlApkFinal = dados.downloadApkUrl || dados.downloadUrl || null;
+              if (!urlApkFinal) return;
 
               btnBaixar.onclick = () => {
                 iniciarDownloadApkVisual(urlApkFinal, vRemota);
@@ -3013,6 +3078,9 @@
         (async () => {
           try {
             const resp = await fetch(urlApk);
+            if (!resp.ok || !resp.body) {
+              throw new Error(`Download do APK falhou (HTTP ${resp.status}). O APK pode não existir nesta release.`);
+            }
             const totalBytes = +resp.headers.get('Content-Length') || (28 * 1024 * 1024);
             const reader = resp.body.getReader();
             let baixado = 0;
@@ -3048,7 +3116,7 @@
               txtFase.textContent = 'Pronto!';
               txtFase.style.color = '#22c55e';
             }
-            if (txtTitulo) txtTitulo.textContent = '✅ Download Concluído!';
+            if (txtTitulo) txtTitulo.textContent = 'Download Concluído!';
             if (txtBytes) txtBytes.textContent = 'Iniciando instalação no Android...';
             if (instrucao) {
               instrucao.innerHTML = `
@@ -3074,9 +3142,10 @@
             }, 600);
 
           } catch (err) {
-            console.warn('[APK UPDATE] Download direto de fallback:', err);
-            // Em caso de bloqueio por CORS no fetch, baixa direto pelo navegador do celular
-            window.location.href = urlApk;
+            console.warn('[APK UPDATE] Falha no download:', err);
+            if (txtFase) { txtFase.textContent = 'Falha no download: ' + (err && err.message ? err.message : 'erro desconhecido'); txtFase.style.color = '#ef4444'; }
+            if (txtTitulo) txtTitulo.textContent = 'Não foi possível baixar a atualização';
+            alert('Não foi possível baixar o APK: ' + (err && err.message ? err.message : 'erro desconhecido'));
           }
         })();
       }
@@ -3182,17 +3251,17 @@
         if (!txt || !pulso) return;
 
         if (status === 'pc') {
-          txt.textContent = '🟢 PC Conectado';
+          txt.textContent = 'PC Conectado';
           txt.title = 'Sincronizado em tempo real com o computador da loja';
           pulso.style.background = '#22c55e';
           pulso.style.boxShadow = '0 0 8px #22c55e';
         } else if (status === 'nuvem') {
-          txt.textContent = '☁️ Nuvem (PC Desligado)';
+          txt.textContent = 'Nuvem (PC Desligado)';
           txt.title = 'Computador da loja desligado. Operando sincronizado via Nuvem Cloudflare.';
           pulso.style.background = '#00d2ff';
           pulso.style.boxShadow = '0 0 8px #00d2ff';
         } else if (status === 'offline') {
-          txt.textContent = '⚡ Modo Offline';
+          txt.textContent = 'Modo Offline';
           txt.title = 'Sem conexão com o PC ou internet. Operando 100% com dados locais no aparelho.';
           pulso.style.background = '#f59e0b';
           pulso.style.boxShadow = '0 0 8px #f59e0b';
@@ -3209,7 +3278,7 @@
         try {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 1200);
-          const resp = await fetch('/api/db', { cache: 'no-store', signal: ctrl.signal });
+          const resp = await fetch('/api/db-revisao', { cache: 'no-store', signal: ctrl.signal });
           clearTimeout(timer);
           if (resp.ok) return; // Servidor atual está vivo e respondendo!
         } catch {}
@@ -3423,6 +3492,18 @@
           }
           try {
             if (statusEl) statusEl.textContent = 'Abrindo câmera...';
+            // jsQR (252 KB) só é carregado quando o scanner abre, não em
+            // toda carga do mobile.
+            if (typeof jsQR !== 'function' && !window.__jsqrCarregando) {
+              window.__jsqrCarregando = new Promise((resolve, reject) => {
+                const sc = document.createElement('script');
+                sc.src = 'assets/jsQR.js';
+                sc.onload = () => resolve(true);
+                sc.onerror = () => reject(new Error('jsQR'));
+                document.head.appendChild(sc);
+              });
+              try { await window.__jsqrCarregando; } catch { window.__jsqrCarregando = null; }
+            }
             qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
             const video = $('#qr-video');
             const canvas = $('#qr-canvas');

@@ -8,6 +8,7 @@
 
 const Fiscal = (() => {
   let configurado = false;
+  const VERSAO_APP = '2.5.36'; // usada em <verProc> do lote XML; acompanhar o bump de package.json
 
   /* ========================================================
      TABELAS E CONFIGURAÇÕES DA OPÇÃO C (ADQUIRENTES SMARTPOS)
@@ -128,7 +129,13 @@ const Fiscal = (() => {
     const serie = '001';
     const nNF = String(venda.numeroCupom || venda.numero || 1).padStart(9, '0');
     const tpEmis = '1'; // 1 = Normal, 9 = Contingência offline
-    const cNF = String(Math.abs(Math.floor(d.getTime() % 89999999)) + 10000000).slice(0, 8);
+    // cNF determinístico: mesma venda gera sempre a mesma chave, então a
+    // DANFE e o lote contábil usam a mesma chave de acesso (antes era
+    // Date.now(), e cada chamada gerava uma chave diferente).
+    const sementeCnf = String(venda.id || '') + '|' + String(venda.numeroCupom || venda.numero || 1) + '|' + String(venda.data || '');
+    let hashCnf = 0;
+    for (let i = 0; i < sementeCnf.length; i++) hashCnf = ((hashCnf * 31) + sementeCnf.charCodeAt(i)) >>> 0;
+    const cNF = String(10000000 + (hashCnf % 89999999)).slice(0, 8);
 
     const chave43 = `${uf}${aamm}${cnpj}${mod}${serie}${nNF}${tpEmis}${cNF}`;
     const dv = calcularDvChave44(chave43);
@@ -176,6 +183,11 @@ const Fiscal = (() => {
 
     // 2. Alíquota personalizada configurada na loja pelo dono/contador
     const customizada = config.aliquotasPersonalizadas?.[cap4] || (TABELA_ALIQUOTAS_PADRAO_SC[cap4] ? null : config.aliquotasPersonalizadas?.['padrao']);
+    // A tabela IBPT acima é de SC: fora de SC ela NÃO vale. Sem alíquota
+    // personalizada, não aplicar número de SC (tabela neutra, zero).
+    if (!customizada && String(config.ufEmitente || 'SC').toUpperCase() !== 'SC') {
+      return { key: 'sem-ibpt', nome: 'Sem tabela IBPT (UF fora de SC)', fed: 0, est: 0, total: 0 };
+    }
     if (customizada) {
       const fed = Number(customizada.fed != null ? customizada.fed : base.fed) || 0;
       const est = Number(customizada.est != null ? customizada.est : base.est) || 0;
@@ -247,7 +259,9 @@ const Fiscal = (() => {
       valorEstadual: somaEstadual,
       fedPerc: percFed,
       estPerc: percEst,
-      fonte: 'IBPT/empresometro.com.br (Chave 26.1.B SC)'
+      fonte: String(config.ufEmitente || 'SC').toUpperCase() === 'SC'
+        ? 'IBPT/empresometro.com.br (Chave 26.1.B SC)'
+        : 'Sem tabela IBPT — UF fora de SC (alíquota SC não aplicada)'
     };
   }
 
@@ -308,7 +322,11 @@ const Fiscal = (() => {
       'MG': 'http://nfce.fazenda.mg.gov.br/portalnfce'
     };
     const baseUrl = urlsConsulta[ufSigla] || `http://www.sefaz.${ufSigla.toLowerCase()}.gov.br/nfce/consulta`;
-    return `${baseUrl}?p=${chave}|2|${tpAmb}|1`;
+    // CSC (Código de Segurança do Contribuinte): idToken + código, quando
+    // configurados na loja — sem eles o QR não valida na consulta pública.
+    const csc = (config.cscTokenId && config.cscCodigo)
+      ? `|${String(config.cscTokenId).trim()}|${String(config.cscCodigo).trim()}` : '';
+    return `${baseUrl}?p=${chave}|2|${tpAmb}|1${csc}`;
   }
 
   // Processa a emissão fiscal vinculada à maquininha (Opção C)
@@ -324,7 +342,9 @@ const Fiscal = (() => {
     const nsu = opcoesTransacao.nsu || String(d.getTime()).slice(-10);
     const codBandeira = opcoesTransacao.bandeiraCodigo || '01'; // 01 = Visa, 02 = Master, 06 = Elo
     const bandeira = BANDEIRAS_SEFAZ[codBandeira] || BANDEIRAS_SEFAZ['01'];
-    const protocolo = `1${(config.ufEmitente || '42')}${String(d.getFullYear()).slice(2)}${String(d.getTime()).slice(-9)}`;
+    const codigosUfProto = { 'SC': '42', 'SP': '35', 'RJ': '33', 'PR': '41', 'RS': '43', 'MG': '31', 'BA': '29' };
+    const ufProto = codigosUfProto[(config.ufEmitente || 'SC').toUpperCase()] || '42';
+    const protocolo = `1${ufProto}${String(d.getFullYear()).slice(2)}${String(d.getTime()).slice(-9)}`;
 
     const dadosFiscais = {
       ok: true,
@@ -370,19 +390,24 @@ const Fiscal = (() => {
 
     const itensDanfe = (venda.itens || []).map((it, idx) => {
       const prod = typeof DB !== 'undefined' && DB.produto ? DB.produto(it.produtoId) : null;
-      const ncm = (prod?.ncm || '22021000').slice(0, 8);
+      const ncm = (prod?.ncm || it.ncm || '22021000').slice(0, 8);
+      const cfopItem = (prod?.cfop || it.cfop || '5102').replace(/\D/g, '');
+      const csosnItem = (prod?.csosn || it.csosn || '102').replace(/\D/g, '');
       const vUnit = Number(it.preco || 0).toFixed(2).replace('.', ',');
       const vTotal = Number((it.preco || 0) * (it.qtd || 1)).toFixed(2).replace('.', ',');
       return `
         <div style="margin-bottom:1.5mm;font-size:${larguraMm === 58 ? '8.5px' : '9.5px'};line-height:1.25">
           <div style="font-weight:700">${String(idx + 1).padStart(3, '0')} ${escapar(it.nome)}</div>
           <div style="display:flex;justify-content:space-between;color:#222;font-size:8px">
-            <span>NCM:${ncm} | ${it.qtd} UN x R$ ${vUnit}</span>
+            <span>NCM:${ncm} CFOP:${cfopItem} CSOSN:${csosnItem} | ${it.qtd} UN x R$ ${vUnit}</span>
             <span style="font-weight:700">R$ ${vTotal}</span>
           </div>
         </div>
       `;
     }).join('');
+    const cpfCnpjConsumidor = (venda.clienteCpfCnpj || venda.cpfCnpjConsumidor || venda.cpfCnpj || '').trim();
+    const recebidoStr = Number(venda.recebido != null ? venda.recebido : venda.total || 0).toFixed(2).replace('.', ',');
+    const trocoStr = Number(venda.troco || 0).toFixed(2).replace('.', ',');
 
     const totalStr = Number(venda.total || 0).toFixed(2).replace('.', ',');
     const descontoStr = Number(venda.desconto || 0).toFixed(2).replace('.', ',');
@@ -453,8 +478,11 @@ const Fiscal = (() => {
           <span>VALOR A PAGAR</span>
           <span>R$ ${totalStr}</span>
         </div>
+        ${venda.cliente ? `<div class="linha"><span>Cliente:</span><span class="negrito">${escapar(venda.cliente)}</span></div>` : ''}
+        ${cpfCnpjConsumidor ? `<div class="linha"><span>CPF/CNPJ:</span><span class="negrito">${escapar(cpfCnpjConsumidor)}</span></div>` : ''}
         <div class="linha"><span>Forma de Pagamento:</span><span class="negrito">${escapar(descPagamento)}</span></div>
-        <div class="linha"><span>Valor Pago:</span><span class="negrito">R$ ${totalStr}</span></div>
+        <div class="linha"><span>Valor Pago:</span><span class="negrito">R$ ${recebidoStr}</span></div>
+        ${Number(venda.troco || 0) > 0 ? `<div class="linha"><span>Troco:</span><span class="negrito">R$ ${trocoStr}</span></div>` : ''}
       </div>
 
       <!-- VINCULAÇÃO FISCAL SMARTPOS / TEF (SEFAZ CONVÊNIO 134/2016) -->
@@ -501,7 +529,7 @@ const Fiscal = (() => {
       <!-- QR CODE FISCAL DA SEFAZ -->
       <div class="qrcode-box">
         <div style="font-size:7.5px;font-weight:700;margin-bottom:1mm">CONSULTE PELA LEITURA DO QR CODE:</div>
-        <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=0&data=${encodeURIComponent(fiscal.qrCodeUrl)}" alt="QR Code NFC-e SEFAZ" style="width:${larguraMm === 58 ? '36mm' : '42mm'};height:${larguraMm === 58 ? '36mm' : '42mm'};display:inline-block;margin:0 auto" />
+        <img src="/api/fiscal/qrcode?formato=png&texto=${encodeURIComponent(fiscal.qrCodeUrl)}" alt="QR Code NFC-e SEFAZ" style="width:${larguraMm === 58 ? '36mm' : '42mm'};height:${larguraMm === 58 ? '36mm' : '42mm'};display:inline-block;margin:0 auto" />
         <div style="font-size:7px;color:#444;margin-top:1mm">Consulte também em:<br>${escapar(fiscal.qrCodeUrl.slice(0, 48))}...</div>
       </div>
 
@@ -609,6 +637,10 @@ const Fiscal = (() => {
         const uTrib = (prod.querySelector('uTrib')?.textContent?.trim() || '').toUpperCase();
         const qTrib = Number(prod.querySelector('qTrib')?.textContent || 0);
         const vUnTrib = Number(prod.querySelector('vUnTrib')?.textContent || 0);
+        // CFOP do item (<prod><CFOP>) e CSOSN (<det><imposto><ICMS><...><CSOSN>):
+        // o produto novo nasce com a classificação do XML, não com a tabela.
+        const cfop = (prod.querySelector('CFOP')?.textContent?.trim() || '').replace(/\D/g, '');
+        const csosn = (det.querySelector('CSOSN')?.textContent?.trim() || '').replace(/\D/g, '');
 
         const fator = deduzirFator(xProd, uCom, qCom, uTrib, qTrib);
         // Fardo/caixa sem contagem: uCom de embalagem e nenhum fator
@@ -630,6 +662,8 @@ const Fiscal = (() => {
           vProd,
           uTrib,
           qTrib,
+          cfop,
+          csosn,
           fator,
           fatorIncerto,
           qtdFinal,
@@ -737,8 +771,14 @@ const Fiscal = (() => {
     // são doces, não "Alimentos & Refeições".
     const isSobremesaNome = /\b(chocolate|bombom|sorvete|picol[eé]|a[cç]a[ií]|bala|chiclete|pirulito|doce|sobremesa|torta|bolo|pudim|leite condensado|nutella|creme de avel[aã]|bis|kitkat)\b/i.test(desc);
 
+    // Gelo NÃO é bebida: o nome vence o capítulo 22 do NCM (o NCM real
+    // do gelo é 2201, e a regra startsWith('22') o jogava em Bebidas).
+    if (/\bgelo\b/i.test(desc)) {
+      const catGelo = porId('cat-outros') || porNome(/outro/i);
+      if (catGelo) return catGelo.id;
+    }
+
     // 1. Padrões de Bebidas (NCM capítulo 22 ou palavras-chave)
-    // "gelo" fora da lista: gelo não é bebida (NCM 2201 segue valendo).
     const isBebida = codNcm.startsWith('22') ||
       /\b(cerveja|chopp|chop|refrigerante|refri|coca|fanta|sprite|guaran[aá]|pepsi|suco|nectar|água|agua|ice|energ[eé]tico|red bull|monster|vodka|gin|vinho|whisky|whiskey|rum|campari|cacha[cç]a|tequila|licor|espumante|t[oó]nica|corona|brahma|heineken|amstel|skol|antarctica|budweiser|stella)\b/i.test(desc);
 
@@ -788,10 +828,18 @@ const Fiscal = (() => {
   };
 
   function filtrarVendasContabilidade(vendas, filtro = {}) {
+    const vistos = new Set();
     return vendas.filter(v => {
       // 1. REGRA CRÍTICA: DINHEIRO NUNCA PODE SER INFORMADO
       if (v.pagamento === 'dinheiro') return false;
       if (!FORMAS_PAGAMENTO_FISCAL[v.pagamento]) return false;
+      // Venda já exportada num lote anterior não entra de novo.
+      if (v.exportadoContabilidade) return false;
+      // Mesma venda 2x na lista entra 1x só.
+      if (v.id) {
+        if (vistos.has(v.id)) return false;
+        vistos.add(v.id);
+      }
 
       // 2. Filtro de data (se fornecido)
       if (filtro.inicio) {
@@ -824,15 +872,29 @@ const Fiscal = (() => {
     const dataEmissao = formatarDataNfe(venda.data);
     const formaPag = FORMAS_PAGAMENTO_FISCAL[venda.pagamento] || { codigo: '99', descricao: 'Outros' };
     const adquirente = obterAdquirente(config.adquirenteFiscal);
+    // UF e município da CONFIG da loja — nunca hardcodado SC/Florianópolis.
+    const codigosUfLote = { 'SC': '42', 'SP': '35', 'RJ': '33', 'PR': '41', 'RS': '43', 'MG': '31', 'BA': '29', 'GO': '52', 'PE': '26', 'CE': '23' };
+    const ufLote = String(config.ufEmitente || 'SC').toUpperCase();
+    const cUfLote = codigosUfLote[ufLote] || '42';
+    const munLote = String(config.municipioEmitente || '').trim();
+    // Código IBGE do município: só usar quando conhecido (config ou
+    // Florianópolis/SC). Sem código conhecido, o campo sai vazio em vez de
+    // inventar um município.
+    const cMunLote = String(config.cMunFG || config.codigoMunicipio || '').replace(/\D/g, '')
+      || ((cUfLote === '42' && /florian/i.test(munLote)) ? '4205407' : '');
+    const ehCartao = venda.pagamento === 'debito' || venda.pagamento === 'credito';
+    const cpfCnpjLote = (venda.clienteCpfCnpj || venda.cpfCnpjConsumidor || venda.cpfCnpj || '').replace(/\D/g, '');
 
     const itensXml = (venda.itens || []).map((item, idx) => {
       const vUnit = Number(item.preco || 0).toFixed(2);
       const vTotal = Number((item.preco || 0) * (item.qtd || 1)).toFixed(2);
       const prodObj = typeof DB !== 'undefined' && DB.produto ? DB.produto(item.produtoId) : null;
       const cEan = (prodObj?.codigo || '').trim() || 'SEM GTIN';
-      const ncm = (prodObj?.ncm || '22021000').replace(/\D/g, '');
-      const cfop = (prodObj?.cfop || '5102').replace(/\D/g, '');
-      const csosn = (prodObj?.csosn || '102').replace(/\D/g, '');
+      // Os valores fiscais do ITEM da venda (gravados no ato, ex.: NF-e
+      // importada) vencem os do cadastro — o cadastro pode ter mudado.
+      const ncm = ((item.ncm || prodObj?.ncm || '22021000').replace(/\D/g, ''));
+      const cfop = ((item.cfop || prodObj?.cfop || '5102').replace(/\D/g, ''));
+      const csosn = ((item.csosn || prodObj?.csosn || '102').replace(/\D/g, ''));
 
       return `      <det nItem="${idx + 1}">
         <prod>
@@ -853,10 +915,9 @@ const Fiscal = (() => {
         </prod>
         <imposto>
           <ICMS>
-            <ICMSSN102>
-              <orig>0</orig>
-              <CSOSN>${csosn}</CSOSN>
-            </ICMSSN102>
+            ${csosn === '500'
+              ? `<ICMSSN500><orig>0</orig><CSOSN>500</CSOSN><vBCSTRet>0.00</vBCSTRet><vICMSSTRet>0.00</vICMSSTRet></ICMSSN500>`
+              : `<ICMSSN${/^\d{3}$/.test(csosn) ? csosn : '102'}><orig>0</orig><CSOSN>${csosn}</CSOSN></ICMSSN${/^\d{3}$/.test(csosn) ? csosn : '102'}>`}
           </ICMS>
           <PIS>
             <PISNT>
@@ -881,16 +942,16 @@ const Fiscal = (() => {
   <NFe>
     <infNFe Id="NFe${chave}" versao="4.00">
       <ide>
-        <cUF>42</cUF>
+        <cUF>${cUfLote}</cUF>
         <cNF>${chave.slice(35, 43)}</cNF>
         <natOp>VENDA DE MERCADORIA</natOp>
         <mod>65</mod>
-        <serie>1</serie>
+        <serie>001</serie>
         <nNF>${venda.numeroCupom || venda.numero}</nNF>
         <dhEmi>${dataEmissao}</dhEmi>
         <tpNF>1</tpNF>
         <idDest>1</idDest>
-        <cMunFG>4205407</cMunFG>
+        ${cMunLote ? `<cMunFG>${cMunLote}</cMunFG>` : ''}
         <tpImp>4</tpImp>
         <tpEmis>1</tpEmis>
         <cDV>${chave.slice(43)}</cDV>
@@ -899,23 +960,28 @@ const Fiscal = (() => {
         <indFinal>1</indFinal>
         <indPres>1</indPres>
         <procEmi>0</procEmi>
-        <verProc>2.5.1</verProc>
+        <verProc>${escapar(config.versaoApp || VERSAO_APP)}</verProc>
       </ide>
       <emit>
         <CNPJ>${cnpjEmit}</CNPJ>
         <xNome>${escapar(razaoEmit)}</xNome>
         <enderEmit>
-          <xLgr>${escapar(config.endereco || 'Endereço Comercial')}</xLgr>
-          <nro>SN</nro>
-          <xBairro>Comercial</xBairro>
-          <cMun>4205407</cMun>
-          <xMun>Florianópolis</xMun>
-          <UF>${config.ufEmitente || 'SC'}</UF>
+          <xLgr>${escapar(config.endereco || '')}</xLgr>
+          <nro>${escapar(config.numeroEndereco || 'SN')}</nro>
+          ${config.bairro ? `<xBairro>${escapar(config.bairro)}</xBairro>` : ''}
+          ${cMunLote ? `<cMun>${cMunLote}</cMun>` : ''}
+          <xMun>${escapar(munLote)}</xMun>
+          <UF>${ufLote}</UF>
           <fone>${escapar((config.telefone || '').replace(/\D/g, ''))}</fone>
         </enderEmit>
         <IE>${escapar(config.inscricaoEstadual || 'ISENTO')}</IE>
         <CRT>${config.regimeTributario || '1'}</CRT>
       </emit>
+      ${cpfCnpjLote || venda.cliente ? `<dest>
+        ${cpfCnpjLote.length === 14 ? `<CNPJ>${cpfCnpjLote}</CNPJ>` : (cpfCnpjLote.length === 11 ? `<CPF>${cpfCnpjLote}</CPF>` : '')}
+        ${venda.cliente ? `<xNome>${escapar(venda.cliente)}</xNome>` : ''}
+        <indIEDest>9</indIEDest>
+      </dest>` : ''}
 ${itensXml}
       <total>
         <ICMSTot>
@@ -944,12 +1010,12 @@ ${itensXml}
         <detPag>
           <tPag>${formaPag.codigo}</tPag>
           <vPag>${total}</vPag>
-          <card>
+          ${ehCartao ? `<card>
             <tpIntegra>1</tpIntegra>
             <CNPJ>${adquirente.cnpjLimpo}</CNPJ>
-            <tBand>${venda.bandeiraCodigo || '01'}</tBand>
-            <cAut>${venda.cAut || '000000'}</cAut>
-          </card>
+            <tBand>${(venda.bandeiraCodigo || '01').replace(/\D/g, '') || '01'}</tBand>
+            <cAut>${escapar(venda.cAut || '')}</cAut>
+          </card>` : ''}
         </detPag>
       </pag>
       <infAdic>
@@ -960,13 +1026,11 @@ ${itensXml}
 </nfeProc>`;
   }
 
-  // Gera um arquivo consolidado XML com todas as vendas do período (excluindo dinheiro)
-  function gerarLoteContabilidadeXml(vendasValidas, config, periodoStr) {
-    const totalGeral = typeof DB !== 'undefined' && DB.arred ? DB.arred(vendasValidas.reduce((s, v) => s + v.total, 0)) : vendasValidas.reduce((s, v) => s + v.total, 0);
+  // Monta o lote a partir dos XMLs já gerados (permite gerar em fatias
+  // com yield na thread de UI: o chamador monta cada venda e cede o
+  // controle a cada N vendas, em vez de travar a tela no lote inteiro).
+  function gerarLoteContabilidadeXmlComXmls(xmlsVendas, config, periodoStr, qtdVendas, totalGeral) {
     const cnpjEmit = (config.cnpj || '').replace(/\D/g, '');
-
-    const xmlsVendas = vendasValidas.map(v => montarXmlVendaContabil(v, config)).join('\n');
-
     return `<?xml version="1.0" encoding="UTF-8"?>
 <loteContabilVendas xmlns="http://www.manostechsystem.com.br/contabilidade" versao="2.5">
   <cabecalho>
@@ -974,14 +1038,27 @@ ${itensXml}
     <cnpj>${cnpjEmit}</cnpj>
     <periodo>${escapar(periodoStr || 'Mensal')}</periodo>
     <geradoEm>${new Date().toISOString()}</geradoEm>
-    <totalVendas>${vendasValidas.length}</totalVendas>
-    <valorTotal>${totalGeral.toFixed(2)}</valorTotal>
+    <totalVendas>${qtdVendas}</totalVendas>
+    <valorTotal>${Number(totalGeral || 0).toFixed(2)}</valorTotal>
     <adquirenteFiscal>${escapar(config.adquirenteFiscal || 'pagbank')}</adquirenteFiscal>
   </cabecalho>
   <documentosFiscalVenda>
 ${xmlsVendas}
   </documentosFiscalVenda>
 </loteContabilVendas>`;
+  }
+
+  // Gera um arquivo consolidado XML com todas as vendas do período (excluindo dinheiro)
+  function gerarLoteContabilidadeXml(vendasValidas, config, periodoStr) {
+    const unicas = [];
+    const vistos = new Set();
+    (vendasValidas || []).forEach(v => {
+      if (v && v.id) { if (vistos.has(v.id)) return; vistos.add(v.id); }
+      unicas.push(v);
+    });
+    const totalGeral = typeof DB !== 'undefined' && DB.arred ? DB.arred(unicas.reduce((s, v) => s + v.total, 0)) : unicas.reduce((s, v) => s + v.total, 0);
+    const xmlsVendas = unicas.map(v => montarXmlVendaContabil(v, config)).join('\n');
+    return gerarLoteContabilidadeXmlComXmls(xmlsVendas, config, periodoStr, unicas.length, totalGeral);
   }
 
   return {
@@ -1005,6 +1082,7 @@ ${xmlsVendas}
     filtrarVendasContabilidade,
     montarXmlVendaContabil,
     gerarLoteContabilidadeXml,
+    gerarLoteContabilidadeXmlComXmls,
     FORMAS_PAGAMENTO_FISCAL,
     TABELA_ALIQUOTAS_PADRAO_SC,
     obterAliquotaItem
