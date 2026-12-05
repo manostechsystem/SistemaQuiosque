@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('pdv', {
   imprimirCupom: (html, larguraMm, silencioso, impressora) =>
     ipcRenderer.invoke('cupom:imprimir', { html, larguraMm, silencioso, impressora }),
   listarImpressoras: () => ipcRenderer.invoke('sistema:listar-impressoras'),
+  instalarDriverImpressora: () => ipcRenderer.invoke('sistema:instalar-driver-impressora'),
   selecionarXmlNfe: () => ipcRenderer.invoke('nfe:selecionar-xml'),
   salvarContabilidade: (nomeArquivo, conteudoZipOuXml, tipo) =>
     ipcRenderer.invoke('contabilidade:salvar-pacote', { nomeArquivo, conteudoZipOuXml, tipo }),
