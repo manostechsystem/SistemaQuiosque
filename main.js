@@ -125,24 +125,23 @@ ipcMain.handle('db:salvar', (_e, dados) => {
 });
 
 ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impressora }) => {
-  const larguraFinal = Number(larguraMm) || 80;
+  // A janela de impressão precisa APARECER de verdade (mesmo que pequena e
+  // no canto) para o conteúdo ser pintado: numa janela oculta ou fora da
+  // tela o Windows não pinta, e a impressão silenciosa sai em branco (foi o
+  // que aconteceu na 2.5.30/2.5.31/2.5.32). Ela some sozinha após imprimir.
+  let area = { x: 0, y: 0, width: 1280, height: 800 };
+  try { area = require('electron').screen.getPrimaryDisplay().workArea; } catch {}
   const janela = new BrowserWindow({
     show: false,
-    x: -10000,
-    y: -10000,
-    width: Math.round(larguraFinal * 3.78) + 40,
-    height: 600,
+    x: Math.max(0, area.x + area.width - 340),
+    y: Math.max(0, area.y + area.height - 260),
+    width: 320,
+    height: 240,
     skipTaskbar: true,
     webPreferences: { contextIsolation: true }
   });
   try {
     await janela.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    // A impressão silenciosa numa janela que nunca foi mostrada sai em branco:
-    // o renderizador não pinta a página e o trabalho chega vazio na
-    // impressora (o papel só avança um pouco e para). O respiro de 400 ms da
-    // 2.5.31 não adiantou porque a janela oculta nunca pinta, por mais que
-    // espere. Mostrar a janela fora da tela faz ela pintar sem o usuário ver
-    // nada (nem na barra de tarefas).
     janela.show();
     await new Promise(resolve => {
       let pronto = false;
@@ -159,17 +158,20 @@ ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impre
     if (impressora && typeof impressora === 'string' && impressora.trim() && impressora !== 'padrao' && impressora !== 'mesma') {
       opcoes.deviceName = impressora.trim();
     }
-    const ok = await new Promise(resolve => {
-      janela.webContents.print(
-        opcoes,
-        (sucesso, failureReason) => {
-          if (!sucesso && failureReason) {
-            console.warn('Falha na impressão:', failureReason);
-          }
-          resolve(!!sucesso);
-        }
-      );
+    const imprimirUmaVez = (opts) => new Promise(resolve => {
+      janela.webContents.print(opts, (sucesso, failureReason) => {
+        if (!sucesso && failureReason) console.warn('Falha na impressão:', failureReason);
+        resolve(!!sucesso);
+      });
     });
+    let ok = await imprimirUmaVez(opcoes);
+    // Se a impressão silenciosa falhar, abre a janela de escolha para o
+    // usuário confirmar a impressora e imprimir — melhor imprimir com a
+    // janela do que não imprimir nada.
+    if (!ok) {
+      console.warn('Impressão silenciosa falhou, tentando com a janela de escolha.');
+      ok = await imprimirUmaVez({ silent: false, printBackground: true, margins: { marginType: 'none' } });
+    }
     if (!ok) console.warn('Impressão não concluída (impressora indisponível?)');
     return ok;
   } catch (err) {
