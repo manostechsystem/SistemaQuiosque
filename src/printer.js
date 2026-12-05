@@ -379,10 +379,33 @@ const Printer = (() => {
   // 1 via; com uma só impressora (sem cozinha separada, 'mesma' ou o mesmo
   // nome da do caixa), 2 vias na mesma impressora.
   function viasCozinha(config) {
-    const impCoz = ((config || {}).impressoraCozinha || '').trim();
-    const impCaixa = ((config || {}).impressoraCaixa || '').trim();
+    const impCoz = ((config || {}).impressoraCozinha || '').trim().toLowerCase();
+    const impCaixa = ((config || {}).impressoraCaixa || '').trim().toLowerCase();
     if (!impCoz || impCoz === 'mesma' || impCoz === impCaixa) return 2;
     return 1;
+  }
+
+  // Repete o conteúdo do <body> N vezes dentro de UM único documento, para
+  // as vias saírem num só trabalho de impressão. Com uma só impressora,
+  // mandar 2 trabalhos separados (um por via) é frágil: o segundo pode se
+  // perder no spooler e só 1 via sai. Num só trabalho, se a comanda sai,
+  // as 2 vias saem juntas, separadas por uma linha de corte.
+  function duplicarViasHtml(html, vezes) {
+    const n = Math.max(1, Number(vezes) || 1);
+    if (n <= 1 || typeof html !== 'string') return html;
+    const ini = html.indexOf('<body>');
+    const fim = html.indexOf('</body>');
+    if (ini < 0 || fim < 0 || fim <= ini) return html;
+    const antes = html.slice(0, ini + '<body>'.length);
+    const corpo = html.slice(ini + '<body>'.length, fim);
+    const depois = html.slice(fim);
+    const separador = '<div style="margin:6mm 0 2mm;border-top:2px dashed #000;padding-top:2mm;"></div>';
+    const partes = [];
+    for (let i = 0; i < n; i++) {
+      if (i > 0) partes.push(separador);
+      partes.push(corpo);
+    }
+    return antes + partes.join('') + depois;
   }
 
   async function imprimir(html, config, destino = 'caixa', copias = 1) {
@@ -403,13 +426,24 @@ const Printer = (() => {
     // de escolha toda vez. Sem impressora salva, abre a janela para escolher.
     const silencioso = !!config.impressoraSilenciosa || !!impressora;
     const n = Math.max(1, Number(copias) || 1);
+    // 2.5.42 — 2 vias numa só impressora saem num ÚNICO trabalho: o corpo da
+    // comanda é repetido dentro do mesmo HTML (separado por linha de corte).
+    // Mandar 2 trabalhos separados perdia a 2ª via; num só trabalho, se a
+    // comanda sai, as 2 vias saem juntas. O pageSize (main.js) mede a altura
+    // total, então a página já sai com o tamanho das 2 vias.
+    const htmlFinal = n > 1 ? duplicarViasHtml(html, n) : html;
     try {
-      let ok = true;
-      for (let i = 0; i < n; i++) {
-        const uma = await window.pdv.imprimirCupom(html, largura, silencioso, impressora);
-        if (!uma) ok = false;
+      // Se a duplicação não aconteceu (HTML sem <body>), volta ao loop por via.
+      if (n > 1 && htmlFinal === html) {
+        let ok = true;
+        for (let i = 0; i < n; i++) {
+          const uma = await window.pdv.imprimirCupom(html, largura, silencioso, impressora);
+          if (!uma) ok = false;
+        }
+        return ok;
       }
-      return ok;
+      const ok = await window.pdv.imprimirCupom(htmlFinal, largura, silencioso, impressora);
+      return !!ok;
     } catch (err) {
       console.error(err);
       return false;

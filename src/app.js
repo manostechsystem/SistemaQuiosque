@@ -4661,7 +4661,8 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
     };
     $('#btn-teste-cozinha').onclick = async () => {
       const html = Printer.montarTeste('cozinha', cfg());
-      const ok = await Printer.imprimir(html, cfg(), 'cozinha');
+      // Com uma só impressora, o teste da cozinha também sai em 2 vias.
+      const ok = await Printer.imprimir(html, cfg(), 'cozinha', Printer.viasCozinha(cfg()));
       UI.toast(ok ? 'Teste enviado para a impressora da Cozinha' : 'Impressão de teste não concluída', ok ? 'ok' : 'erro');
     };
 
@@ -4889,7 +4890,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.41';
+      let versaoLocal = '2.5.42';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
