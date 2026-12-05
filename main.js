@@ -118,6 +118,11 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
+// Mata o cloudflared ao fechar o app (2.5.43): sem isso o processo órfão
+// segurava o túnel apontando para um servidor morto e, ao reabrir o app,
+// o celular ficava offline porque o túnel respondia pelo processo velho.
+app.on('before-quit', () => { try { require('./tunnel.js').parar(); } catch {} });
+
 ipcMain.handle('db:ler', () => lerDados());
 
 ipcMain.handle('db:salvar', (_e, dados) => {

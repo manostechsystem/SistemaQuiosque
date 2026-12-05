@@ -916,7 +916,7 @@
 
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.42)</span>
+          <span>Atualizações (v2.5.43)</span>
         </button>
       </div>
 
@@ -2972,7 +2972,7 @@
         }
       }
 
-      let VERSAO_LOCAL_APP = '2.5.42';
+      let VERSAO_LOCAL_APP = '2.5.43';
 
       async function verificarAtualizacoesApk(manual = false) {
         try {
@@ -3272,74 +3272,58 @@
         atualizarBadgeConexao(e.detail?.status || window.pdvStatusConexao);
       });
 
-      // Reconexão inteligente: se o túnel atual estiver morto (ex: link antigo salvo no celular),
-      // busca o novo túnel ativo publicado pelo computador no GitHub e redireciona automaticamente!
+      // Reconexão inteligente: se o túnel atual estiver morto (ex: app do PC
+      // fechado e reaberto), espera o túnel FIXO voltar e redireciona — sem
+      // precisar escanear o QR Code de novo.
+      // Reconexão inteligente: se o túnel atual estiver morto (ex: app do PC
+      // fechado e reaberto), espera o túnel FIXO voltar e redireciona — sem
+      // precisar escanear o QR Code de novo.
       async function autoDescobrirNovoTunnel() {
+        if (window._reconectandoTunnel) return;
+        window._reconectandoTunnel = true;
         try {
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 1200);
-          const resp = await fetch('/api/db-revisao', { cache: 'no-store', signal: ctrl.signal });
-          clearTimeout(timer);
-          if (resp.ok) return; // Servidor atual está vivo e respondendo!
-        } catch {}
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 4000);
+            const resp = await fetch('/api/db-revisao', { cache: 'no-store', signal: ctrl.signal });
+            clearTimeout(timer);
+            if (resp.ok) return; // Servidor atual está vivo e respondendo!
+          } catch {}
 
-        // Túnel FIXO: o endereço quiosque.manostech-system.com.br nunca muda.
-        // Se o celular está num endereço antigo/morto (ex: link aleatório de
-        // antes do túnel fixo), ele volta sozinho para o endereço fixo — sem
-        // precisar escanear o QR Code de novo. (O tunnel_active.json do
-        // GitHub está parado desde 16/11 com o link antigo, por isso o
-        // celular ficava offline mesmo com o app aberto.)
-        try {
+          // Túnel FIXO: o endereço quiosque.manostech-system.com.br nunca muda.
+          // Quando o app do PC é fechado e reaberto, o túnel leva alguns segundos
+          // para voltar (o cloudflared precisa reconectar). A sonda curta morria
+          // nessa janela fria e o celular ficava offline — por isso aqui a gente
+          // ESPERA o túnel fixo voltar: até 10 tentativas de 4 s (2 s de pausa),
+          // uns 60 s no total. Se o celular já está no endereço fixo, basta o
+          // túnel responder; se está num endereço antigo, redireciona.
+          // (O tunnel_active.json do GitHub está parado desde 16/11 com um link
+          // morto e nada mais o atualiza — removido, o túnel fixo o substitui.)
           const TUNEL_FIXO = 'https://quiosque.manostech-system.com.br';
-          if (!window.location.origin.includes('quiosque.manostech-system.com.br')) {
-            for (let tentativa = 1; tentativa <= 2; tentativa++) {
-              try {
-                const ctrlF = new AbortController();
-                const timerF = setTimeout(() => ctrlF.abort(), 4000);
-                const testeFixo = await fetch(`${TUNEL_FIXO}/api/app-version`, { mode: 'cors', signal: ctrlF.signal });
-                clearTimeout(timerF);
-                if (testeFixo.ok) {
-                  console.log('[AUTO-RECONNECT] Redirecionando para o túnel fixo:', TUNEL_FIXO);
-                  window.location.replace(`${TUNEL_FIXO}/mobile.html${window.location.search}`);
+          const jaNoFixo = window.location.origin.includes('quiosque.manostech-system.com.br');
+          for (let tentativa = 1; tentativa <= 10; tentativa++) {
+            try {
+              const ctrlF = new AbortController();
+              const timerF = setTimeout(() => ctrlF.abort(), 4000);
+              const testeFixo = await fetch(`${TUNEL_FIXO}/api/app-version`, { mode: 'cors', signal: ctrlF.signal });
+              clearTimeout(timerF);
+              if (testeFixo.ok) {
+                if (jaNoFixo) {
+                  console.log('[AUTO-RECONNECT] Túnel fixo voltou a responder.');
                   return;
                 }
-              } catch {}
-              if (tentativa === 1) await new Promise(r => setTimeout(r, 1000));
-            }
-          }
-        } catch {}
-
-        try {
-          const respGh = await fetch(`https://raw.githubusercontent.com/manostechsystem/SistemaQuiosque/main/tunnel_active.json?t=${Date.now()}`);
-          if (respGh.ok) {
-            const info = await respGh.json();
-            if (info && info.url) {
-              const urlAlvo = info.url.replace(/\/$/, '');
-              const urlAtual = window.location.origin;
-              if (!urlAtual.includes(new URL(urlAlvo).hostname)) {
-                // 2 tentativas de 4s: o túnel pode demorar a responder na 1ª vez após o PC reabrir.
-                for (let tentativa = 1; tentativa <= 2; tentativa++) {
-                  try {
-                    const ctrl2 = new AbortController();
-                    const timer2 = setTimeout(() => ctrl2.abort(), 4000);
-                    const testeNovo = await fetch(`${urlAlvo}/api/app-version`, { mode: 'cors', signal: ctrl2.signal });
-                    clearTimeout(timer2);
-                    if (testeNovo.ok) {
-                      console.log('[AUTO-RECONNECT] Redirecionando para o túnel ativo do computador:', urlAlvo);
-                      window.location.replace(`${urlAlvo}/mobile.html${window.location.search}`);
-                      return;
-                    }
-                  } catch {}
-                  if (tentativa === 1) await new Promise(r => setTimeout(r, 1000));
-                }
+                console.log('[AUTO-RECONNECT] Redirecionando para o túnel fixo:', TUNEL_FIXO);
+                window.location.replace(`${TUNEL_FIXO}/mobile.html${window.location.search}`);
+                return;
               }
-            }
+            } catch {}
+            if (tentativa < 10) await new Promise(r => setTimeout(r, 2000));
           }
-        } catch (e) {
-          console.warn('[AUTO-RECONNECT] Falha ao consultar novo túnel:', e);
+          console.warn('[AUTO-RECONNECT] Túnel fixo não respondeu após 10 tentativas.');
+        } finally {
+          window._reconectandoTunnel = false;
         }
       }
-
       // Inicialização
       async function iniciar() {
         aplicarTemaMob(localStorage.getItem('manostech_tema') || 'manostech', false);

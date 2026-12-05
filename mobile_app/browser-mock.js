@@ -50,6 +50,12 @@ if (!window.pdv) {
   async function obterHostAtivo() {
     const agora = Date.now();
     if (ultimoHostDescoberto && (agora - ultimoHostDescobertoEm) < HOST_CACHE_TTL_MS) return ultimoHostDescoberto;
+    // Túnel fixo (2.5.43): o celular já está no endereço certo — a origem
+    // atual É o servidor. Não consultar o tunnel_active.json do GitHub
+    // (parado desde 16/11 com um link morto): ele só atrasava o sync em 2 s
+    // e nunca ajudava. Só consulta o GitHub quando o celular está noutro
+    // endereço (ex.: link aleatório antigo).
+    if (window.location.origin.includes('quiosque.manostech-system.com.br')) return '';
     try {
       const ctrl = new AbortController();
       const tm = setTimeout(() => ctrl.abort(), 1800);
@@ -85,7 +91,7 @@ if (!window.pdv) {
   async function consultarRevisaoBanco() {
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 2000);
+      const timer = setTimeout(() => ctrl.abort(), 4000);
       const resp = await fetch('/api/db-revisao', { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(timer);
       if (!resp.ok) return null;
@@ -122,7 +128,7 @@ if (!window.pdv) {
         for (const urlDb of urlsParaTentar) {
           try {
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 2000);
+            const timer = setTimeout(() => ctrl.abort(), 4000);
             const resp = await fetch(urlDb, { cache: 'no-store', signal: ctrl.signal, mode: 'cors' });
             clearTimeout(timer);
             if (resp.ok) {
@@ -146,7 +152,7 @@ if (!window.pdv) {
           if (hostNovo && hostNovo !== hostAtivo && !window.location.origin.includes(new URL(hostNovo).hostname)) {
             try {
               const ctrl = new AbortController();
-              const timer = setTimeout(() => ctrl.abort(), 2000);
+              const timer = setTimeout(() => ctrl.abort(), 4000);
               const resp = await fetch(`${hostNovo}/api/db`, { cache: 'no-store', signal: ctrl.signal, mode: 'cors' });
               clearTimeout(timer);
               if (resp.ok) {
@@ -243,7 +249,7 @@ if (!window.pdv) {
         for (const u of urlsParaSalvar) {
           try {
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 2000);
+            const timer = setTimeout(() => ctrl.abort(), 4000);
             const resp = await fetch(u, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
