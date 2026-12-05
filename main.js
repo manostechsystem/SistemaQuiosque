@@ -125,12 +125,16 @@ ipcMain.handle('db:salvar', (_e, dados) => {
 });
 
 ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impressora }) => {
-  // 2.5.39 — RESTAURA O MECANISMO DA 2.5.30, que o usuário confirma que
-  // funcionava. A 2.5.34 trocou por WebContentsView dentro da janela
-  // principal + espera de pintura, e a impressão parou de sair (papel
-  // avança um pouco e nada é impresso). O mecanismo da 2.5.30 é uma
-  // BrowserWindow separada e oculta: carrega o HTML e imprime direto.
-  // Se a silenciosa falhar, cai para a janela de escolha (caminho da 2.5.29).
+  // 2.5.40 — TAMANHO DE PÁGINA EXPLÍCITO.
+  // Diagnóstico do usuário (05/12 17:23): a página de teste do Windows
+  // imprime corretamente, mas o teste do sistema sai em branco (o papel
+  // avança um pouco e nada é impresso). Ou seja: impressora e driver estão
+  // OK — o problema é o trabalho que o app manda. Sem pageSize, a impressão
+  // silenciosa usa um tamanho padrão que não bate com o papel 58 mm da
+  // térmica, e o conteúdo cai fora da área imprimível. Agora o app mede a
+  // altura real do cupom e manda o tamanho exato da página (largura em mm
+  // + altura medida), igual ao que a página de teste do Windows faz.
+  // Mantém o mecanismo da 2.5.30 (BrowserWindow oculta, imprime direto).
   const larguraFinal = Number(larguraMm) || 80;
   const janela = new BrowserWindow({
     show: false,
@@ -140,10 +144,23 @@ ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impre
   });
   try {
     await janela.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    // Mede a altura real do conteúdo (em px) e converte para microns
+    // (96 px = 1 polegada = 25400 microns). Soma 5 mm de folga no fim
+    // para a última linha não ser cortada. Se a medição falhar, usa 200 mm.
+    let alturaMicrons = 0;
+    try {
+      const alturaPx = await janela.webContents.executeJavaScript('Math.max(document.body ? document.body.scrollHeight : 0, document.documentElement ? document.documentElement.scrollHeight : 0)');
+      if (alturaPx && Number(alturaPx) > 0) {
+        alturaMicrons = Math.ceil(Number(alturaPx) * 25400 / 96) + 5000;
+      }
+    } catch {}
+    if (!alturaMicrons || alturaMicrons <= 0) alturaMicrons = 200000;
+    const tamanhoPagina = { width: Math.round(larguraFinal * 1000), height: alturaMicrons };
     const opcoes = {
       silent: !!silencioso,
       printBackground: true,
-      margins: { marginType: 'none' }
+      margins: { marginType: 'none' },
+      pageSize: tamanhoPagina
     };
     if (impressora && typeof impressora === 'string' && impressora.trim() && impressora !== 'padrao' && impressora !== 'mesma') {
       opcoes.deviceName = impressora.trim();
@@ -162,7 +179,7 @@ ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impre
     let ok = await imprimirUmaVez(opcoes);
     if (!ok) {
       console.warn('Impressão silenciosa falhou, abrindo a janela de escolha da impressora.');
-      ok = await imprimirUmaVez({ silent: false, printBackground: true, margins: { marginType: 'none' } });
+      ok = await imprimirUmaVez({ silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize: tamanhoPagina });
     }
     if (!ok) console.warn('Impressão não concluída (impressora indisponível?)');
     return ok;
