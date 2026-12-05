@@ -1,6 +1,6 @@
 {
   "name": "manostech-sistema-quiosque",
-  "version": "2.5.28",
+  "version": "2.5.29",
   "description": "ManosTech System — PDV e Gestão Inteligente para Quiosques",
   "main": "main.js",
   "author": "ManosTech System",
@@ -30,6 +30,10 @@
       {
         "from": "tools/cloudflared.exe",
         "to": "tools/cloudflared.exe"
+      },
+      {
+        "from": "drivers/kp-im607",
+        "to": "drivers/kp-im607"
       }
     ],
     "win": {
@@ -56,7 +60,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "ManosTech System",
       "installerIcon": "src/assets/icon.ico",
-      "uninstallerIcon": "src/assets/icon.ico"
+      "uninstallerIcon": "src/assets/icon.ico",
+      "include": "installer.nsh"
     }
   },
   "devDependencies": {

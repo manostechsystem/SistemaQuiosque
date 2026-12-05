@@ -2952,6 +2952,12 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
 
   function atualizarSelectsImpressoras() {
     const c = cfg();
+    // Pré-seleciona a KP-IM607 (ou POS58 genérica) como impressora do caixa
+    // quando nenhuma estiver configurada e ela aparecer na lista do Windows.
+    if (!c.impressoraCaixa) {
+      const kp = st.impressoras.find(p => /kp-?im607|pos58/i.test(((p.name || '') + ' ' + (p.displayName || ''))));
+      if (kp) c.impressoraCaixa = kp.name;
+    }
     const selCaixa = $('#cfg-imp-caixa');
     const selCozinha = $('#cfg-imp-cozinha');
     if (!selCaixa || !selCozinha) return;
@@ -4341,6 +4347,30 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
       await carregarImpressoras();
       UI.toast(st.impressoras.length ? `${st.impressoras.length} impressora(s) detectada(s)` : 'Nenhuma impressora encontrada no Windows', st.impressoras.length ? 'ok' : 'aviso');
     };
+    const btnDriver = $('#btn-instalar-driver-impressora');
+    if (btnDriver) {
+      // Só existe no app desktop (ponte Electron); no navegador o botão some.
+      if (!window.pdv || typeof window.pdv.instalarDriverImpressora !== 'function') {
+        btnDriver.hidden = true;
+      } else {
+        btnDriver.onclick = async () => {
+          btnDriver.disabled = true;
+          UI.toast('Instalando o driver da impressora Knup KP-IM607... (o Windows pode pedir confirmação de administrador)', 'aviso');
+          try {
+            const r = await window.pdv.instalarDriverImpressora();
+            if (r && r.ok) {
+              UI.toast('Driver instalado. Atualizando a lista de impressoras...', 'ok');
+            } else {
+              UI.toast('Não foi possível instalar o driver: ' + ((r && r.motivo) || 'erro desconhecido'), 'erro');
+            }
+          } catch (e) {
+            UI.toast('Não foi possível instalar o driver.', 'erro');
+          }
+          btnDriver.disabled = false;
+          await carregarImpressoras();
+        };
+      }
+    }
     $$('#cfg-largura .seg').forEach(b => b.onclick = () => {
       cfg().larguraCupom = Number(b.dataset.l);
       $$('#cfg-largura .seg').forEach(x => x.classList.toggle('ativo', x === b));

@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 const { DATA_DIR } = require('./pasta-dados.js');
 
 const DATA_FILE = path.join(DATA_DIR, 'pdv.json');
@@ -167,6 +168,31 @@ ipcMain.handle('sistema:listar-impressoras', async (event) => {
   } catch (err) {
     console.error('Erro ao listar impressoras:', err);
     return [];
+  }
+});
+
+// Instala o driver da impressora térmica Knup KP-IM607 empacotado com o app.
+// O instalador é Inno Setup: pede elevação (UAC) sozinho. Roda em silêncio
+// (/VERYSILENT) e o resultado só diz se concluiu — se falhar, o usuário
+// tenta de novo com a impressora ligada; nada no app depende disso.
+ipcMain.handle('sistema:instalar-driver-impressora', async () => {
+  try {
+    const candidatos = [
+      process.resourcesPath ? path.join(process.resourcesPath, 'drivers', 'kp-im607', 'KP-IM607.exe') : null,
+      path.join(__dirname, 'drivers', 'kp-im607', 'KP-IM607.exe')
+    ].filter(Boolean);
+    const exe = candidatos.find(c => { try { return fs.existsSync(c); } catch { return false; } });
+    if (!exe) return { ok: false, motivo: 'Driver não encontrado nesta instalação do sistema.' };
+    await new Promise((resolve, reject) => {
+      execFile(exe, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { windowsHide: true }, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+    return { ok: true };
+  } catch (err) {
+    console.error('Falha ao instalar driver da impressora:', err);
+    return { ok: false, motivo: err && err.message ? err.message : 'Falha ao executar o instalador do driver.' };
   }
 });
 

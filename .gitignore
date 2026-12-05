@@ -11,6 +11,9 @@ build/
 *.zip
 *.tar.gz
 
+# Exceção: o driver da impressora Knup KP-IM607 é empacotado no instalador
+!drivers/kp-im607/KP-IM607.exe
+
 # Dados locais e senhas
 dados/chave_mestra.txt
 dados/pin_recuperacao.json
