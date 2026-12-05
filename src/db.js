@@ -9,6 +9,7 @@ const DB = (() => {
     caixas: [],
     funcionarios: [],
     compras: [],
+    investimentos: [],
     alertasEstoque: [],
     config: {}
   };
@@ -28,6 +29,7 @@ const DB = (() => {
     caixas: [],
     funcionarios: [],
     compras: [],
+    investimentos: [],
     alertasEstoque: [],
     lotesContabeis: [],
     comandasAbertas: [],
@@ -133,6 +135,7 @@ const DB = (() => {
     estado.caixas = dados.caixas || [];
     estado.funcionarios = dados.funcionarios || [];
     estado.compras = dados.compras || [];
+    estado.investimentos = dados.investimentos || [];
     estado.alertasEstoque = dados.alertasEstoque || [];
     estado.lotesContabeis = dados.lotesContabeis || [];
     estado.comandasAbertas = dados.comandasAbertas || [];
@@ -677,6 +680,72 @@ const DB = (() => {
     return (estado.compras || []).slice().sort((a, b) => new Date(b.dataImportacao) - new Date(a.dataImportacao));
   }
 
+  /* --------- investimentos em matéria-prima (lançamento do ADM) --------- */
+  const CATEGORIAS_INVESTIMENTO = ['Cana-de-açúcar', 'Trigo', 'Descartáveis', 'Embalagens', 'Outros'];
+  const UNIDADES_INVESTIMENTO = ['kg', 'saca', 'litro', 'un', 'cx', 'fardo'];
+
+  function investimentos() {
+    return [...(estado.investimentos || [])].sort((a, b) => new Date(b.data) - new Date(a.data));
+  }
+
+  function investimento(idInv) { return (estado.investimentos || []).find(i => i.id === idInv) || null; }
+
+  function salvarInvestimento(dados) {
+    const material = (dados.material || '').trim();
+    if (!material) throw new Error('Informe o material (ex.: Cana-de-açúcar).');
+    const qtd = Number(dados.quantidade) || 0;
+    if (!(qtd > 0)) throw new Error('Informe uma quantidade maior que zero.');
+    const custoUnit = arred(Number(dados.custoUnitario) || 0);
+    if (!(custoUnit > 0)) throw new Error('Informe o custo unitário (R$) maior que zero.');
+    const base = {
+      material,
+      categoria: (dados.categoria || 'Outros').trim() || 'Outros',
+      quantidade: qtd,
+      unidade: (dados.unidade || 'un').trim() || 'un',
+      custoUnitario: custoUnit,
+      // O custo total é sempre calculado (qtd × custo unitário), nunca digitado.
+      custoTotal: arred(qtd * custoUnit),
+      data: (dados.data || '').slice(0, 10) || hoje(),
+      observacao: (dados.observacao || '').trim()
+    };
+    if (dados.id) {
+      const inv = investimento(dados.id);
+      if (!inv) throw new Error('Investimento não encontrado.');
+      Object.assign(inv, base);
+    } else {
+      if (!estado.investimentos) estado.investimentos = [];
+      estado.investimentos.push({ id: id('inv'), ...base, criadoEm: new Date().toISOString() });
+    }
+    salvar(); alertar();
+  }
+
+  function excluirInvestimento(idInv) {
+    const i = (estado.investimentos || []).findIndex(x => x.id === idInv);
+    if (i >= 0) estado.investimentos.splice(i, 1);
+    salvar(); alertar();
+  }
+
+  function investimentosNoPeriodo(inicioISO, fimISO) {
+    const ini = (inicioISO || '').slice(0, 10) || '0000-01-01';
+    const fim = (fimISO || '').slice(0, 10) || '9999-12-31';
+    return investimentos().filter(i => (i.data || '').slice(0, 10) >= ini && (i.data || '').slice(0, 10) <= fim);
+  }
+
+  // Lucro real do período: receitas (vendas) − investimentos (matéria-prima).
+  // Lucro bruto sobre matéria-prima — não inclui outras despesas, que não
+  // são lançadas no sistema.
+  function resumoLucro(inicioISO, fimISO) {
+    const ini = (inicioISO || '').slice(0, 10) || '0000-01-01';
+    const fim = (fimISO || '').slice(0, 10) || '9999-12-31';
+    const vendasPeriodo = (estado.vendas || []).filter(v => (v.data || '').slice(0, 10) >= ini && (v.data || '').slice(0, 10) <= fim);
+    const receitas = arred(vendasPeriodo.reduce((s, v) => s + (Number(v.total) || 0), 0));
+    const invs = investimentosNoPeriodo(ini, fim);
+    const investido = arred(invs.reduce((s, i) => s + (Number(i.custoTotal) || 0), 0));
+    const lucro = arred(receitas - investido);
+    const margem = receitas > 0 ? arred((lucro / receitas) * 100) : 0;
+    return { receitas, investido, lucro, margem, qtdVendas: vendasPeriodo.length, qtdInvestimentos: invs.length };
+  }
+
   /* --------- vendas --------- */
   function registrarVenda({ itens, desconto, pagamento, recebido, operador, cliente, obsCozinha, dadosFiscais, pularBaixaEstoque }) {
     if (!itens.length) throw new Error('Carrinho vazio.');
@@ -992,6 +1061,8 @@ const DB = (() => {
     produtos, produto, salvarProduto, excluirProduto, ajustarEstoque, estoqueBaixo, produtoVaiParaCozinha, alternarAcessoRapido,
     verificarAlertasEstoque, alertasEstoque, produtosAbaixoDoMinimo,
     darEntradaEstoque, registrarNotaEntrada, comprasImportadas,
+    investimentos, investimento, salvarInvestimento, excluirInvestimento, investimentosNoPeriodo, resumoLucro,
+    CATEGORIAS_INVESTIMENTO, UNIDADES_INVESTIMENTO,
     salvarLoteContabil, lotesContabeis, marcarLoteEnviado,
     categorias, nomeCategoria, salvarCategoria, excluirCategoria,
     funcionarios, funcionario, salvarFuncionario, excluirFuncionario, conferirLogin, trocarSenhaFuncionario,
