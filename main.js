@@ -158,7 +158,32 @@ ipcMain.handle('cupom:imprimir', async (_e, { html, larguraMm, silencioso, impre
     }
     await wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
     try { await wc.executeJavaScript('document.fonts ? document.fonts.ready : 0'); } catch {}
-    await new Promise(r => setTimeout(r, 300));
+    // 2.5.38 — ESPERAR A PINTURA REAL ANTES DE IMPRIMIR.
+    // O loadURL resolve no evento "load", mas isso NÃO garante que a página
+    // foi pintada. Imprimir antes da pintura manda um trabalho em branco
+    // para a impressora: o papel avança um pouco e para, sem imprimir nada
+    // (o sintoma das versões 2.5.30–2.5.33, que voltou agora). O temporizador
+    // fixo de 300 ms da 2.5.34 era uma aposta, não uma garantia — na máquina
+    // do usuário o quadro não estava pronto nesse tempo.
+    // 1) requestAnimationFrame duplo: garante que o renderizador compôs ao
+    //    menos um quadro com o conteúdo do cupom.
+    // 2) capturePage: força o compositor a entregar esse quadro.
+    // Os tetos evitam travar o teste se o rAF não disparar (janela sem foco).
+    // Isso vale para as 3 tentativas (salva, padrão e janela de escolha):
+    // sem pintura, até a janela de escolha imprimiria em branco.
+    try {
+      await Promise.race([
+        wc.executeJavaScript('new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() => res(true))))'),
+        new Promise(res => setTimeout(() => res(false), 3000))
+      ]);
+    } catch {}
+    try {
+      await Promise.race([
+        wc.capturePage(),
+        new Promise(res => setTimeout(() => res(null), 2000))
+      ]);
+    } catch {}
+    await new Promise(r => setTimeout(r, 150));
     const imprimirUmaVez = (opts) => new Promise(resolve => {
       wc.print(opts, (sucesso, failureReason) => {
         if (!sucesso && failureReason) console.warn('Falha na impressão:', failureReason);
