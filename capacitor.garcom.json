@@ -3,6 +3,7 @@
   "appName": "ManosTech Garçom",
   "webDir": "garcom_app",
   "server": {
+    "url": "https://quiosque.manostech-system.com.br",
     "cleartext": true,
     "allowNavigation": [
       "*"

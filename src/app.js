@@ -697,9 +697,11 @@ const App = (() => {
           operador: st.usuario?.nome,
           cliente,
           obsCozinha,
-          dadosFiscais,
-          // P3/P2: comanda do garçom já baixou o estoque no lançamento.
-          pularBaixaEstoque: !!comandaEmFechamento
+          dadosFiscais
+          // 2.5.45 / A3: sem pularBaixaEstoque — a baixa é por item
+          // (itens com deComanda já baixaram no lançamento; os demais
+          // baixam aqui). Antes o flag pulava o carrinho inteiro e o item
+          // acrescentado pelo caixa nunca baixava.
         });
         // DANFE só para pagamento fiscal (PIX/débito/crédito): venda em
         // dinheiro com emissor ativo gerava DANFE órfã (chave não gravada e
@@ -4231,6 +4233,21 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
     }
   }
 
+  // Aviso persistente de falha na impressora da cozinha (2.5.45 / A5):
+  // o banner fica visível enquanto houver pedido preso na fila por falha
+  // de impressão; some sozinho quando a impressão volta a funcionar. O
+  // toast só dispara na transição (não a cada ciclo de 3 s).
+  let avisoCozinhaVisivel = false;
+  function atualizarAvisoCozinha(falhouNesteCiclo) {
+    const box = document.getElementById('alerta-cozinha-box');
+    if (!box) return;
+    if (falhouNesteCiclo && !avisoCozinhaVisivel) {
+      UI.toast('Falha na impressora da Cozinha — o pedido continua na fila e será tentado de novo.', 'erro');
+    }
+    avisoCozinhaVisivel = !!falhouNesteCiclo;
+    box.hidden = !falhouNesteCiclo;
+  }
+
   /* Controle Preventivo de Garçons e Anti-Avacalhação / Falta */
   async function acaoBloquearGarcom(usuario) {
     const nome = String(usuario || '').trim();
@@ -4378,12 +4395,20 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
         const idCmd = btn.dataset.id;
         const cmd = DB.comandasAbertas().find(c => c.id === idCmd);
         if (!cmd) return;
+        // 2.5.45 / A3: marca a origem — item da comanda já teve a baixa
+        // no lançamento e não baixa de novo no fechamento; itemKey único
+        // ('cmd:' + id) impede que o caixa, ao acrescentar o mesmo
+        // produto, some a quantidade dentro do item da comanda (o
+        // acréscimo vira linha própria e baixa o estoque). A Fase 5 (A4)
+        // reusa a mesma marcação para não reimprimir a comanda.
         st.carrinho = cmd.itens.map(i => ({
+          itemKey: 'cmd:' + (i.id || (i.produtoId + '-' + Math.random().toString(36).slice(2, 7))),
           produtoId: i.produtoId,
           nome: i.nome,
           preco: i.preco,
           qtd: i.qtd,
-          vaiParaCozinha: i.vaiParaCozinha
+          vaiParaCozinha: i.vaiParaCozinha,
+          deComanda: true
         }));
         st.desconto = 0;
         st.clienteComandaMesa = cmd.mesa;
@@ -4892,7 +4917,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.44';
+      let versaoLocal = '2.5.45';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
@@ -5352,7 +5377,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
     setInterval(async () => {
       try {
         const pendentes = DB.obterFilaCozinha(true);
-        if (!pendentes || !pendentes.length) return;
+        if (!pendentes || !pendentes.length) { atualizarAvisoCozinha(false); return; }
 
         if (cfg().cozinhaAtiva !== false) {
           const porMesa = {};
@@ -5362,6 +5387,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             porMesa[p.mesa].ids.push(p.id);
           });
 
+          let falhouNesteCiclo = false;
           for (const mesaKey of Object.keys(porMesa)) {
             const grp = porMesa[mesaKey];
             const vendaFicticia = {
@@ -5371,13 +5397,26 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
               data: new Date().toISOString()
             };
             const comandaTexto = Printer.montarComandaCozinha(vendaFicticia, grp.itens, cfg());
-            await Printer.imprimir(comandaTexto, cfg(), 'cozinha', Printer.viasCozinha(cfg()));
-            DB.marcarCozinhaImpresso(grp.ids);
-            if (typeof SomAlerta !== 'undefined' && SomAlerta && typeof SomAlerta.tocar === 'function') SomAlerta.tocar('sirene_oficial');
-            UI.toast(`Pedido da Mesa ${grp.mesa} enviado à Cozinha pelo Garçom ${grp.garcom}!`);
+            // 2.5.45 / A5: só marca como impresso se ok === true. Se a
+            // impressão falhar, o pedido fica na fila e é tentado de novo
+            // no próximo ciclo (3 s) — antes era marcado como impresso
+            // mesmo sem imprimir e a cozinha nunca via o pedido.
+            const ok = await Printer.imprimir(comandaTexto, cfg(), 'cozinha', Printer.viasCozinha(cfg()));
+            if (ok === true) {
+              DB.marcarCozinhaImpresso(grp.ids);
+              if (typeof SomAlerta !== 'undefined' && SomAlerta && typeof SomAlerta.tocar === 'function') SomAlerta.tocar('sirene_oficial');
+              UI.toast(`Pedido da Mesa ${grp.mesa} enviado à Cozinha pelo Garçom ${grp.garcom}!`);
+            } else {
+              falhouNesteCiclo = true;
+            }
           }
+          atualizarAvisoCozinha(falhouNesteCiclo);
         } else {
+          // Cozinha desativada: o pedido não precisa ser impresso — marca
+          // como resolvido para não ficar preso na fila para sempre (não
+          // é falha de impressão, é cozinha desligada por configuração).
           DB.marcarCozinhaImpresso(pendentes.map(p => p.id));
+          atualizarAvisoCozinha(false);
         }
         atualizarBadgeComandas();
       } catch (e) {

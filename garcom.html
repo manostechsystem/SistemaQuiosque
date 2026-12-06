@@ -783,9 +783,10 @@
       <div id="box-fechamento-garcom">
         <div id="opcoes-pagamento-garcom" style="margin-bottom:12px">
           <label class="campo-rotulo" style="margin-bottom:6px;display:block">Forma de Pagamento Recebida na Mesa:</label>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
-            <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="pix">PIX</button>
-            <button type="button" class="btn-atalho-mesa btn-forma-pg ativo" data-forma="cartao">Cartão</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px">
+            <button type="button" class="btn-atalho-mesa btn-forma-pg ativo" data-forma="pix">PIX</button>
+            <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="debito">Débito</button>
+            <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="credito">Crédito</button>
             <button type="button" class="btn-atalho-mesa btn-forma-pg" data-forma="dinheiro">Dinheiro</button>
           </div>
         </div>
@@ -811,6 +812,10 @@
       </p>
 
       <form id="form-primeiro-acesso" onsubmit="return false;">
+        <div class="campo-grupo">
+          <label class="campo-rotulo" for="senha-atual-1">Senha Atual (a que você usou para entrar)</label>
+          <input type="password" id="senha-atual-1" class="input-padrao" placeholder="Digite sua senha atual" required />
+        </div>
         <div class="campo-grupo">
           <label class="campo-rotulo" for="nova-senha-1">Nova Senha Pessoal</label>
           <input type="password" id="nova-senha-1" class="input-padrao" placeholder="No mínimo 3 dígitos" required />
@@ -892,7 +897,7 @@
         return idempotenciaEnvioAtual.chave;
       }
       let mesaAtual = '';
-      let formaPagamentoEscolhida = 'cartao';
+      let formaPagamentoEscolhida = 'pix';
       let mesaSelecionadaDetalhes = null;
       let favoritosGarcom = []; // IDs dos produtos fixados no cardápio rápido
 
@@ -1000,11 +1005,17 @@
       }
 
       async function salvarNovaSenhaPrimeiroAcesso() {
+        const s0 = ($('#senha-atual-1').value || '').trim();
         const s1 = ($('#nova-senha-1').value || '').trim();
         const s2 = ($('#nova-senha-2').value || '').trim();
         const erro = $('#aviso-erro-senha');
         erro.style.display = 'none';
 
+        if (!s0) {
+          erro.textContent = 'Informe a senha atual para confirmar a troca.';
+          erro.style.display = 'block';
+          return;
+        }
         if (s1.length < 3) {
           erro.textContent = 'A senha deve ter pelo menos 3 dígitos.';
           erro.style.display = 'block';
@@ -1020,7 +1031,7 @@
           const resp = await fetch('/api/garcom/trocar-senha', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ usuario: garcomLogado.usuario, novaSenha: s1 })
+            body: JSON.stringify({ usuario: garcomLogado.usuario, novaSenha: s1, senhaAtual: s0 })
           });
           const res = await resp.json();
           if (res.ok) {
@@ -1515,7 +1526,9 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               mesa,
-              itens: pedidoAtual,
+              // A observação geral do pedido vai em cada item (a comanda da
+              // cozinha renderiza i.obs); antes os itens iam com obs: ''.
+              itens: pedidoAtual.map(i => ({ ...i, obs: (i.obs || '').trim() || obsGeral })),
               garcom: garcomLogado.nome,
               garcomId: garcomLogado.id,
               obs: obsGeral,
