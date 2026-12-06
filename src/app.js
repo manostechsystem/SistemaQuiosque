@@ -4190,7 +4190,9 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                     const rJson = await resRest.json();
                     if (rJson.ok) {
                       UI.fecharModal();
-                      await DB.carregar();
+                      // 2.5.44 / A3: restore substitui o banco integralmente —
+                      // sem merge (senão as vendas anteriores ressuscitariam).
+                      await DB.carregar(true);
                       UI.toast('Banco de dados restaurado com 100% de sucesso!', 'ok');
                       irPara('venda');
                     } else {
@@ -4890,7 +4892,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.43';
+      let versaoLocal = '2.5.44';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {

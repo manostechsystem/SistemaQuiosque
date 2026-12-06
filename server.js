@@ -9,6 +9,17 @@ const Dispositivos = require('./dispositivos.js');
 const Tunnel = require('./tunnel.js');
 const { DATA_DIR } = require('./pasta-dados.js');
 
+// 2.5.44 / C9: uma exceção não tratada no processo principal derruba o
+// servidor do PC inteiro (o polling do garçom chamava um endpoint que
+// sempre quebrava). Loga e continua — um erro de requisição nunca mais
+// derruba o app.
+process.on('uncaughtException', (err) => {
+  console.error('[SERVER] Exceção não tratada (o servidor continua no ar):', err && err.stack ? err.stack : err);
+});
+process.on('unhandledRejection', (razao) => {
+  console.error('[SERVER] Promise rejeitada sem catch (o servidor continua no ar):', razao);
+});
+
 const PORT = 3000;
 const SRC_DIR = path.join(__dirname, 'src');
 const DATA_FILE = path.join(DATA_DIR, 'pdv.json');
@@ -57,6 +68,26 @@ function escreverBanco(db) {
   cacheBanco = { mtimeMs: st.mtimeMs, size: st.size, dados: db };
   revisaoBanco++;
   persistirRevisao();
+}
+
+// Escrita centralizada com revisão (2.5.44 / A10): TODO salvamento do
+// banco passa por aqui — PDV (IPC), celular e garçom. A revisão-base é a
+// que o autor leu; se outro aparelho escreveu depois, devolve conflito
+// em vez de sobrescrever o trabalho dele.
+function obterRevisao() {
+  try { lerBanco(); } catch {} // sincroniza cache/revisão (detecta escrita externa)
+  return revisaoBanco;
+}
+function salvarBancoComRevisao(dados, revisaoBase) {
+  const dbAntes = lerBanco();
+  const base = revisaoBase != null ? Number(revisaoBase) : null;
+  if (base != null && !Number.isNaN(base) && base !== revisaoBanco) {
+    return { ok: false, conflito: true, revisao: revisaoBanco, dados: { ...dbAntes, _revisao: revisaoBanco } };
+  }
+  delete dados.revisaoBase;
+  delete dados._revisao;
+  escreverBanco(dados);
+  return { ok: true, revisao: revisaoBanco, dbAntes };
 }
 function obterProximoNumeroComandaServidor(db, agoraIso) {
   const dataDia = (agoraIso || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
@@ -336,7 +367,8 @@ function detectarEventosPush(dbAntes, dbDepois) {
 
 // Exporta a detecção de eventos para o processo principal (main.js): quando o
 // PC salva uma venda, o push dispara na hora, sem esperar a sincronização.
-module.exports = { detectarEventosPush };
+// salvarBancoComRevisao/obterRevisao: escrita centralizada com revisão (2.5.44/A10).
+module.exports = { detectarEventosPush, salvarBancoComRevisao, obterRevisao };
 
 // Espelho da verificarAlertasEstoque() do db.js (1 alerta por produto por dia),
 // para o servidor gerar o alerta quando o garçom baixa o estoque sem passar pelo PC
@@ -601,13 +633,33 @@ const server = http.createServer((req, res) => {
     req.on('data', c => corpo += c);
     req.on('end', () => {
       try {
-        const { mesa, itens, garcom, garcomId, obs } = JSON.parse(corpo || '{}');
+        const { mesa, itens, garcom, garcomId, obs, idempotencia } = JSON.parse(corpo || '{}');
         if (!mesa || !String(mesa).trim()) throw new Error('Informe o número ou nome da mesa/guarda-sol.');
         if (!Array.isArray(itens) || !itens.length) throw new Error('Selecione ao menos um produto.');
 
         const db = lerBanco();
         if (!db.comandasAbertas) db.comandasAbertas = [];
         if (!db.pedidosCozinhaFila) db.pedidosCozinhaFila = [];
+        if (!db.pedidosIdempotentes) db.pedidosIdempotentes = [];
+
+        // 2.5.44 / C4: reenvio do mesmo pedido (mesma chave, ex.: 4G perdeu
+        // a resposta) devolve a resposta original sem aplicar nada de novo.
+        const chaveIdem = (typeof idempotencia === 'string' && idempotencia.trim()) ? idempotencia.trim() : null;
+        if (chaveIdem) {
+          const ja = db.pedidosIdempotentes.find(x => x && x.chave === chaveIdem);
+          if (ja) {
+            const cmdJa = (db.comandasAbertas || []).find(c => c.id === ja.comandaId) || null;
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({
+              ok: true,
+              repetido: true,
+              comanda: cmdJa || { id: ja.comandaId, mesa: ja.mesa, total: ja.total },
+              novosItensCozinha: [],
+              mensagem: `Pedido da Mesa ${ja.mesa} enviado à Cozinha e ao Caixa!`
+            }));
+            return;
+          }
+        }
 
         // Validação de Segurança e Turno (Anti-Avacalhação / Falta)
         const funcGarcom = (db.funcionarios || []).find(f => 
@@ -628,6 +680,31 @@ const server = http.createServer((req, res) => {
             return;
           }
         }
+
+        // 2.5.44 / C3: valida TODOS os itens (existência, quantidade e
+        // estoque — somando itens repetidos do mesmo produto) ANTES de
+        // mutar qualquer coisa. Antes, um item sem estoque no meio do loop
+        // deixava a comanda fantasma (total 0) + estoque baixado + item na
+        // fila da cozinha, mesmo com o 400.
+        const qtdPorProduto = {};
+        itens.forEach(it => {
+          const pid = it && it.produtoId;
+          if (!pid) throw new Error('Produto não encontrado no cardápio.');
+          qtdPorProduto[pid] = (qtdPorProduto[pid] || 0) + Math.max(1, Number(it.qtd) || 1);
+        });
+        const itensValidados = itens.map(it => {
+          const prod = (db.produtos || []).find(p => p.id === it.produtoId);
+          if (!prod) throw new Error('Produto não encontrado no cardápio.');
+          const qtd = Math.max(1, Number(it.qtd) || 1);
+          // P11: qtd acima do estoque é rejeitada; o preço é SEMPRE o do
+          // cadastro — o preço enviado pelo cliente é ignorado.
+          if (prod.controlaEstoque && qtdPorProduto[it.produtoId] > (Number(prod.estoque) || 0)) {
+            throw new Error(`Estoque insuficiente para "${prod.nome}" (restam ${Number(prod.estoque) || 0}).`);
+          }
+          const preco = Number(prod.preco) || 0;
+          const vaiCozinha = it.vaiParaCozinha != null ? !!it.vaiParaCozinha : (prod ? (prod.vaiParaCozinha || prod.categoriaId === 'cat-pasteis' || /pastel/i.test(prod.nome || '')) : false);
+          return { it, prod, qtd, preco, vaiCozinha };
+        });
 
         const mesaStr = String(mesa).trim();
         const agoraIso = new Date().toISOString();
@@ -656,18 +733,8 @@ const server = http.createServer((req, res) => {
 
         const novosItensCozinha = [];
 
-        itens.forEach(it => {
-          const prod = (db.produtos || []).find(p => p.id === it.produtoId);
-          if (!prod) throw new Error('Produto não encontrado no cardápio.');
-          const qtd = Math.max(1, Number(it.qtd) || 1);
-          // P11: qtd acima do estoque é rejeitada; o preço é SEMPRE o do
-          // cadastro — o preço enviado pelo cliente é ignorado.
-          if (prod.controlaEstoque && qtd > (Number(prod.estoque) || 0)) {
-            throw new Error(`Estoque insuficiente para "${prod.nome}" (restam ${Number(prod.estoque) || 0}).`);
-          }
-          const preco = Number(prod.preco) || 0;
-          const vaiCozinha = it.vaiParaCozinha != null ? !!it.vaiParaCozinha : (prod ? (prod.vaiParaCozinha || prod.categoriaId === 'cat-pasteis' || /pastel/i.test(prod.nome || '')) : false);
-
+        // Itens já validados acima: aqui só muta (sem throw no meio).
+        itensValidados.forEach(({ it, prod, qtd, preco, vaiCozinha }) => {
           const itemRegistro = {
             id: 'item-cmd-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
             produtoId: it.produtoId,
@@ -706,16 +773,28 @@ const server = http.createServer((req, res) => {
         const novosAlertas = gerarAlertasEstoqueServidor(db);
         novosAlertas.forEach(a => notificarAlertaEstoque(a));
 
-        escreverBanco(db);
-
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({
+        const resposta = {
           ok: true,
           comanda: cmd,
           novosItensCozinha,
           mensagem: `Pedido da Mesa ${cmd.mesa} enviado à Cozinha e ao Caixa!`
-        }));
+        };
+        // 2.5.44 / C4: guarda a chave deste envio (últimas 200, registro
+        // compacto) para o reenvio devolver a original sem duplicar.
+        if (chaveIdem) {
+          db.pedidosIdempotentes.push({ chave: chaveIdem, comandaId: cmd.id, mesa: cmd.mesa, total: cmd.total, criadoEm: agoraIso });
+          if (db.pedidosIdempotentes.length > 200) db.pedidosIdempotentes.splice(0, db.pedidosIdempotentes.length - 200);
+        }
+
+        escreverBanco(db);
+
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(resposta));
       } catch (err) {
+        // Descarta mutações parciais no cache (lerBanco devolve o objeto
+        // por referência): sem isso, um 400 depois de mutar deixava a
+        // comanda fantasma persistir na próxima escrita qualquer.
+        try { cacheBanco = { mtimeMs: 0, size: 0, dados: null }; lerBanco(); } catch {}
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, erro: err.message }));
       }
@@ -878,27 +957,37 @@ const server = http.createServer((req, res) => {
 
   // 8. Consulta de Status e Presença do Garçom (Polling de Segurança no App Móvel)
   if (pathname === '/api/garcom/status' && req.method === 'GET') {
-    const db = lerBanco();
-    const usuario = String(query.usuario || '').trim().toLowerCase();
-    const f = (db.funcionarios || []).find(x => x.usuario === usuario);
-    if (!f) {
-      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: false, erro: 'Funcionário não encontrado.' }));
-      return;
+    // 2.5.44 / C9: usava `query` (inexistente) — o endpoint sempre quebrava
+    // com ReferenceError e, sem handler global, podia derrubar o servidor.
+    try {
+      const db = lerBanco();
+      const usuario = String(urlObj.searchParams.get('usuario') || '').trim().toLowerCase();
+      const f = (db.funcionarios || []).find(x => x.usuario === usuario);
+      if (!f) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, erro: 'Funcionário não encontrado.' }));
+        return;
+      }
+      enviarRespostaOtimizada(req, res, 200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-cache'
+      }, JSON.stringify({
+        ok: true,
+        usuario: f.usuario,
+        nome: f.nome,
+        ativo: f.ativo !== false,
+        emTurno: !!f.emTurno,
+        pontoEntrada: f.pontoEntrada || null,
+        bloqueadoEm: f.bloqueadoEm || null,
+        motivoBloqueio: f.motivoBloqueio || null
+      }));
+    } catch (err) {
+      console.error('[SERVER] Erro em /api/garcom/status:', err);
+      if (!res.writableEnded) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, erro: err.message }));
+      }
     }
-    enviarRespostaOtimizada(req, res, 200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-cache'
-    }, JSON.stringify({
-      ok: true,
-      usuario: f.usuario,
-      nome: f.nome,
-      ativo: f.ativo !== false,
-      emTurno: !!f.emTurno,
-      pontoEntrada: f.pontoEntrada || null,
-      bloqueadoEm: f.bloqueadoEm || null,
-      motivoBloqueio: f.motivoBloqueio || null
-    }));
     return;
   }
 
@@ -1047,22 +1136,21 @@ const server = http.createServer((req, res) => {
           const dadosNovo = JSON.parse(corpo); // valida se é JSON válido
           // R3: o cliente envia a revisão-base que leu; se outro aparelho
           // escreveu antes, rejeita com 409 + o dado atual (nunca descarta
-          // silenciosamente o trabalho do outro lado).
+          // silenciosamente o trabalho do outro lado). Escrita centralizada
+          // (2.5.44 / A10) — mesmo caminho do PDV (IPC).
           const revisaoBase = dadosNovo.revisaoBase != null ? Number(dadosNovo.revisaoBase) : null;
-          delete dadosNovo.revisaoBase;
-          delete dadosNovo._revisao;
-          const dbAntes = lerBanco();
-          if (revisaoBase != null && !Number.isNaN(revisaoBase) && revisaoBase !== revisaoBanco) {
+          const resultado = salvarBancoComRevisao(dadosNovo, revisaoBase);
+          if (!resultado.ok && resultado.conflito) {
             res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({
               ok: false,
               erro: 'O banco foi atualizado por outro aparelho. Recarregue e refaça a ação.',
-              revisao: revisaoBanco,
-              dados: { ...dbAntes, _revisao: revisaoBanco }
+              revisao: resultado.revisao,
+              dados: resultado.dados
             }));
             return;
           }
-          escreverBanco(dadosNovo);
+          const dbAntes = resultado.dbAntes;
 
           // Venda nova no PC ou no celular, e alerta de estoque novo: push automático
           detectarEventosPush(dbAntes, dadosNovo);

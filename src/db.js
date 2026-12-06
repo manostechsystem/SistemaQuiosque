@@ -123,26 +123,50 @@ const DB = (() => {
 
   function alertar() { ouvintes.forEach(fn => fn()); }
 
-  async function carregar() {
+  // Une registros por id (o servidor vence no mesmo id). Usado pelo
+  // carregar() para coleções append-only (vendas, ajustes): um salvamento
+  // que falhou não some quando o estado é recarregado. Coleções com
+  // remoção (comandas, fila da cozinha, produtos) são substituídas.
+  function mesclarPorId(atuais, novos) {
+    const porId = new Map();
+    (atuais || []).forEach(x => { if (x && x.id != null) porId.set(x.id, x); });
+    (novos || []).forEach(x => { if (x && x.id != null) porId.set(x.id, x); });
+    const semId = [...(atuais || []), ...(novos || [])].filter(x => !x || x.id == null);
+    return [...porId.values(), ...semId];
+  }
+
+  // Aplica um snapshot ao estado em memória. Com mesclar=true, vendas e
+  // ajustes são unidos por id; o resto é substituído (fonte: servidor).
+  function aplicarDados(dados, mesclar = false) {
+    const d = dados || {};
+    estado.categorias = d.categorias?.length ? d.categorias : structuredClone(PADRAO.categorias);
+    estado.produtos = d.produtos || [];
+    estado.vendas = mesclar ? mesclarPorId(estado.vendas, d.vendas) : (d.vendas || []);
+    estado.ajustes = mesclar ? mesclarPorId(estado.ajustes, d.ajustes) : (d.ajustes || []);
+    estado.caixas = d.caixas || [];
+    estado.funcionarios = d.funcionarios || [];
+    estado.compras = d.compras || [];
+    estado.investimentos = d.investimentos || [];
+    estado.alertasEstoque = d.alertasEstoque || [];
+    estado.lotesContabeis = d.lotesContabeis || [];
+    estado.comandasAbertas = d.comandasAbertas || [];
+    estado.pedidosCozinhaFila = d.pedidosCozinhaFila || [];
+    const versaoCarregada = d.config?.versaoCatalogo || 0;
+    estado.config = { ...PADRAO.config, ...(d.config || {}) };
+    estado.config.versaoCatalogo = versaoCarregada;
+    if (d._revisao != null) estado._revisao = d._revisao;
+  }
+
+  async function carregar(forcarSubstituicao = false) {
+    // 2.5.44 / A3: descarrega o salvamento pendente ANTES de recarregar —
+    // antes, um carregar() dentro da janela do debounce fazia o salvar()
+    // persistir o dado antigo e apagar a venda/ajuste.
+    await flushSalvar();
     let dados = null;
     try { dados = await window.pdv.ler(); } catch { dados = null; }
     if (!dados) dados = structuredClone(PADRAO);
 
-    estado.categorias = dados.categorias?.length ? dados.categorias : structuredClone(PADRAO.categorias);
-    estado.produtos = dados.produtos || [];
-    estado.vendas = dados.vendas || [];
-    estado.ajustes = dados.ajustes || [];
-    estado.caixas = dados.caixas || [];
-    estado.funcionarios = dados.funcionarios || [];
-    estado.compras = dados.compras || [];
-    estado.investimentos = dados.investimentos || [];
-    estado.alertasEstoque = dados.alertasEstoque || [];
-    estado.lotesContabeis = dados.lotesContabeis || [];
-    estado.comandasAbertas = dados.comandasAbertas || [];
-    estado.pedidosCozinhaFila = dados.pedidosCozinhaFila || [];
-    const versaoCarregada = dados.config?.versaoCatalogo || 0;
-    estado.config = { ...PADRAO.config, ...(dados.config || {}) };
-    estado.config.versaoCatalogo = versaoCarregada;
+    aplicarDados(dados, !forcarSubstituicao);
 
     // Inicialização e consistência da comanda diária (todo dia zera a contagem)
     if (!estado.config.dataUltimaComanda) {
@@ -194,13 +218,80 @@ const DB = (() => {
     return estado;
   }
 
+  // 2.5.44 / A3: salvamento serializado. O snapshot é capturado no
+  // momento da CHAMADA (não no disparo do debounce) e a escrita é única
+  // por vez — antes, um carregar() dentro da janela de 120 ms fazia o
+  // salvar() persistir o dado antigo e apagar a venda/ajuste.
+  let fotoSalvarPendente = null;
+  let resolversSalvarPendentes = [];
+  let escritaSalvarEmAndamento = null;
+  let disparoSalvarEmAndamento = null;
+
+  async function dispararSalvarPendente() {
+    if (disparoSalvarEmAndamento) return disparoSalvarEmAndamento;
+    // ATENÇÃO: a guarda NÃO pode ser limpa num `finally` dentro da IIFE:
+    // `x = (async () => { try { ... } finally { x = null; } })()` — o
+    // finally roda durante a avaliação do lado direito, ANTES da atribuição
+    // terminar, e a atribuição sobrescreve o null com a promise resolvida:
+    // a guarda ficava presa para sempre e nenhum salvamento posterior
+    // executava (provado em harness: o 1º carregar() travava o salvar()).
+    // A limpeza é feita aqui fora, depois do await.
+    const trabalho = (async () => {
+      if (timerSalvar) { clearTimeout(timerSalvar); timerSalvar = null; }
+      if (!fotoSalvarPendente) return true;
+      const foto = fotoSalvarPendente;
+      fotoSalvarPendente = null;
+      const resolvers = resolversSalvarPendentes;
+      resolversSalvarPendentes = [];
+      // Serializa: espera a escrita anterior terminar para a base
+      // (_revisao) estar atualizada antes de enviar esta.
+      if (escritaSalvarEmAndamento) { try { await escritaSalvarEmAndamento; } catch {} }
+      // A base é a revisão atual do estado (pode ter avançado com a
+      // escrita anterior); o conteúdo é o snapshot da chamada.
+      foto._revisao = estado._revisao;
+      const p = (async () => {
+        let r = false;
+        try { r = await window.pdv.salvar(foto); } catch { r = false; }
+        return r;
+      })();
+      escritaSalvarEmAndamento = p;
+      let r = false;
+      try { r = await p; } catch { r = false; }
+      escritaSalvarEmAndamento = null;
+      // Conflito de revisão (outro aparelho escreveu antes): recarrega
+      // o dado atual e avisa — igual ao caminho do celular (409).
+      if (r && typeof r === 'object' && r.conflito) {
+        if (r.dados) aplicarDados(r.dados);
+        try { window.dispatchEvent(new CustomEvent('manostech:db-conflito', { detail: { erro: (r.erro || '') } })); } catch {}
+        try { alert('O banco foi atualizado por outro aparelho. Os dados foram recarregados — refaça a ação.'); } catch {}
+        resolvers.forEach(fn => { try { fn(false); } catch {} });
+        return false;
+      }
+      if (r && typeof r === 'object' && r.revisao != null) estado._revisao = r.revisao;
+      resolvers.forEach(fn => { try { fn(r); } catch {} });
+      return r;
+    })();
+    disparoSalvarEmAndamento = trabalho;
+    try {
+      return await trabalho;
+    } finally {
+      if (disparoSalvarEmAndamento === trabalho) disparoSalvarEmAndamento = null;
+    }
+  }
+
+  // Escreve agora o que estiver pendente (usado por carregar() para o
+  // salvamento não se perder quando o estado é recarregado).
+  async function flushSalvar() {
+    await dispararSalvarPendente();
+    return true;
+  }
+
   function salvar() {
     clearTimeout(timerSalvar);
+    fotoSalvarPendente = JSON.parse(JSON.stringify(estado));
     return new Promise(resolve => {
-      timerSalvar = setTimeout(async () => {
-        try { resolve(await window.pdv.salvar(JSON.parse(JSON.stringify(estado)))); }
-        catch { resolve(false); }
-      }, 120);
+      resolversSalvarPendentes.push(resolve);
+      timerSalvar = setTimeout(() => { dispararSalvarPendente().catch(() => {}); }, 120);
     });
   }
 
