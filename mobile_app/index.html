@@ -227,7 +227,7 @@
       border-bottom: 1.5px solid #4A2E1C;
     }
     .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; flex: none; }
-    .status-dot--aberto { background: #3CD070; box-shadow: 0 0 10px #3CD070; }
+    .status-dot--aberto { background: #3CD070; box-shadow: 0 0 0 3px rgba(60, 208, 112, 0.25); }
     .status-dot--fechado { background: #FF4D4D; }
 
     .pulso-verde {
@@ -916,7 +916,7 @@
 
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.45)</span>
+          <span>Atualizações (v2.5.46)</span>
         </button>
       </div>
 
@@ -1077,11 +1077,11 @@
         <!-- PAINEL 2: CHAVE MESTRA LOCAL (OFFLINE) -->
         <div id="painel-rec-chave" style="display:none">
           <p style="font-size:13.5px;color:var(--tinta-2);font-weight:700;margin-bottom:14px;line-height:1.45">
-            Para quiosques sem conexão à internet, utilize a Chave Mestra gravada localmente no computador do quiosque em <code>dados/chave_mestra.txt</code>.
+            Para quiosques sem conexão à internet, utilize a chave mestra de suporte do quiosque.
           </p>
           <div class="campo-login-grupo">
             <label class="campo-login-rotulo">Chave Mestra do Quiosque</label>
-            <input type="text" id="rec-chave-mestra" class="input-login-padrao" placeholder="Ex: ROTA-MESTRE-9988" />
+            <input type="text" id="rec-chave-mestra" class="input-login-padrao" placeholder="Digite a chave mestra" />
           </div>
           <div class="campo-login-grupo">
             <label class="campo-login-rotulo">Nova Senha do Administrador</label>
@@ -1098,7 +1098,7 @@
 
     <!-- 1. ABA: HOME (DASHBOARD VISUAL CONSOLIDADO) -->
     <section id="aba-home">
-      <!-- Saudação & Status Rápido -->
+      <!-- Título da Home & Status Rápido -->
       <div style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center">
         <div>
           <h2 style="font-size:19px;font-weight:900;color:var(--tinta)" id="home-saudacao">Visão Geral de Hoje</h2>
@@ -1446,7 +1446,7 @@
   <div id="modal-autoupdate" class="modal-autoupdate-overlay" style="display:none">
     <div class="modal-autoupdate-caixa" id="autoupdate-caixa-conteudo">
       <img src="assets/manostech-icon.png" alt="ManosTech" loading="lazy" class="autoupdate-robo-badge">
-      <div style="font-size:11px;font-weight:900;letter-spacing:0.1em;color:var(--mar);text-transform:uppercase;margin-bottom:6px">Nova Versão Disponível</div>
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.02em;color:var(--mar);margin-bottom:6px">Nova versão disponível</div>
       <h2 style="font-size:20px;font-weight:900;color:var(--tinta);margin-bottom:6px">Atualização do App</h2>
       <div id="autoupdate-versao-badge" style="display:inline-block;padding:4px 12px;border-radius:999px;background:var(--primaria-leve);border:1px solid var(--borda-forte);color:var(--mar);font-size:13px;font-weight:800;margin-bottom:14px">v2.4.4</div>
       <p id="autoupdate-notas" style="font-size:13px;color:var(--tinta-2);line-height:1.45;margin-bottom:20px">
@@ -1462,7 +1462,7 @@
         </button>
       </div>
 
-      <!-- ÁREA DE PROGRESSO ANIMADO (DENTRO DO APP, SEM ABRIR GITHUB) -->
+      <!-- ÁREA DE PROGRESSO ANIMADO (DENTRO DO APP) -->
       <div id="autoupdate-progresso-box" style="display:none;padding:10px 0;text-align:center">
         <div style="position:relative;width:120px;height:120px;margin:0 auto 16px">
           <svg viewBox="0 0 100 100" style="transform:rotate(-90deg);width:100%;height:100%">
@@ -1471,7 +1471,7 @@
           </svg>
           <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
             <span id="mob-pct-texto" style="font-size:24px;font-weight:900;color:var(--tinta);font-family:monospace">0%</span>
-            <span id="mob-fase-texto" style="font-size:10px;font-weight:900;color:var(--primaria);text-transform:uppercase;letter-spacing:1px">Baixando</span>
+            <span id="mob-fase-texto" style="font-size:10px;font-weight:700;color:var(--primaria);letter-spacing:0.02em">Baixando</span>
           </div>
         </div>
 
@@ -1484,7 +1484,7 @@
 
         <!-- Barra linear -->
         <div style="width:100%;height:7px;background:rgba(255,255,255,0.08);border-radius:10px;overflow:hidden;margin:0 auto 12px;border:1px solid var(--borda-forte)">
-          <div id="mob-barra-fill" style="width:0%;height:100%;background:linear-gradient(90deg, #0099ff, #00e5ff);border-radius:10px;transition:width 0.15s ease;box-shadow:0 0 10px rgba(0,210,255,0.6)"></div>
+          <div id="mob-barra-fill" style="width:0%;height:100%;background:var(--primaria);border-radius:10px;transition:width 0.15s ease"></div>
         </div>
 
         <div id="mob-instrucao-final" style="font-size:11.5px;color:var(--tinta-3);font-weight:700">
@@ -1973,7 +1973,7 @@
           SomAlerta.tocar('sino');
         } catch (err) {
           console.warn('Falha ao ativar push:', err);
-          if (txt) txt.textContent = 'Não consegui ativar: ' + (err && err.message ? err.message : 'erro desconhecido');
+          if (txt) txt.textContent = 'Não foi possível ativar as notificações. Tente novamente.';
         } finally {
           if (btn) btn.disabled = false;
           await atualizarStatusWebPush();
@@ -2145,14 +2145,7 @@
 
         // Atualiza a Home se estiver renderizada
         const titHome = $('#home-saudacao');
-        if (titHome) {
-          const agora = new Date();
-          const hora = agora.getHours();
-          let saudacaoTxt = 'Bom dia!';
-          if (hora >= 12 && hora < 18) saudacaoTxt = 'Boa tarde!';
-          else if (hora >= 18 || hora < 5) saudacaoTxt = 'Boa noite!';
-          titHome.textContent = `${saudacaoTxt} ${nomeLoja}`;
-        }
+        if (titHome) titHome.textContent = 'Visão Geral de Hoje';
 
         // Atualiza Dados de Conformidade Legal, Dados da Empresa e LGPD (Checklist Isaque Paiva)
         const legLoja = $('#leg-loja-rodape');
@@ -2454,7 +2447,7 @@
           const usuario = ($('#login-usuario')?.value || 'admin').trim();
 
           if (!chave) {
-            mostrarErroRec('Informe a Chave Mestra gravada no arquivo dados/chave_mestra.txt');
+            mostrarErroRec('Informe a chave mestra de suporte.');
             return;
           }
           if (novaSenha.length < 3) {
@@ -2525,15 +2518,12 @@
         const cx = DB.caixaAberto();
         const alertas = DB.produtosAbaixoDoMinimo();
 
-        // 1. Saudação & Horário Dinâmico da Loja do Dono
+        // 1. Título da Home & data de hoje
         const agora = new Date();
         const hora = agora.getHours();
-        let saudacaoTxt = 'Bom dia!';
-        if (hora >= 12 && hora < 18) saudacaoTxt = 'Boa tarde!';
-        else if (hora >= 18 || hora < 5) saudacaoTxt = 'Boa noite!';
 
         const nomeLoja = DB?.estado?.config?.loja || 'ManosTech System';
-        $('#home-saudacao').textContent = `${saudacaoTxt} ${nomeLoja}`;
+        $('#home-saudacao').textContent = 'Visão Geral de Hoje';
         const diaSemana = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'][agora.getDay()];
         $('#home-data-hoje').textContent = `${nomeLoja} · ${diaSemana}, ${agora.toLocaleDateString('pt-BR')}`;
 
@@ -2867,7 +2857,7 @@
         const feedLive = $('#fin-vendas-live-feed');
 
         if (!vendasHoje.length) {
-          feedLive.innerHTML = `<div style="text-align:center;padding:28px 10px;color:var(--tinta-2);font-weight:700;font-size:14px">Nenhuma venda realizada ainda hoje. Quando o caixa vender, aparecerá aqui instantaneamente!</div>`;
+          feedLive.innerHTML = `<div style="text-align:center;padding:28px 10px;color:var(--tinta-2);font-weight:700;font-size:14px">Nenhuma venda realizada ainda hoje. Quando o caixa vender, aparecerá aqui instantaneamente.</div>`;
         } else {
           feedLive.innerHTML = vendasHoje.slice(0, 30).map(v => {
             const horaStr = v.data ? new Date(v.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -2972,7 +2962,7 @@
         }
       }
 
-      let VERSAO_LOCAL_APP = '2.5.45';
+      let VERSAO_LOCAL_APP = '2.5.46';
 
       async function verificarAtualizacoesApk(manual = false) {
         try {
@@ -3079,7 +3069,7 @@
           try {
             const resp = await fetch(urlApk);
             if (!resp.ok || !resp.body) {
-              throw new Error(`Download do APK falhou (HTTP ${resp.status}). O APK pode não existir nesta release.`);
+              throw new Error('Download do APK falhou. O APK pode não existir nesta versão.');
             }
             const totalBytes = +resp.headers.get('Content-Length') || (28 * 1024 * 1024);
             const reader = resp.body.getReader();
@@ -3113,10 +3103,10 @@
               txtPct.style.color = '#22c55e';
             }
             if (txtFase) {
-              txtFase.textContent = 'Pronto!';
+              txtFase.textContent = 'Pronto';
               txtFase.style.color = '#22c55e';
             }
-            if (txtTitulo) txtTitulo.textContent = 'Download Concluído!';
+            if (txtTitulo) txtTitulo.textContent = 'Download concluído';
             if (txtBytes) txtBytes.textContent = 'Iniciando instalação no Android...';
             if (instrucao) {
               instrucao.innerHTML = `
@@ -3143,9 +3133,9 @@
 
           } catch (err) {
             console.warn('[APK UPDATE] Falha no download:', err);
-            if (txtFase) { txtFase.textContent = 'Falha no download: ' + (err && err.message ? err.message : 'erro desconhecido'); txtFase.style.color = '#ef4444'; }
+            if (txtFase) { txtFase.textContent = 'Falha no download. Verifique a conexão e tente novamente.'; txtFase.style.color = '#ef4444'; }
             if (txtTitulo) txtTitulo.textContent = 'Não foi possível baixar a atualização';
-            alert('Não foi possível baixar o APK: ' + (err && err.message ? err.message : 'erro desconhecido'));
+            alert('Não foi possível baixar a atualização. Verifique a conexão e tente novamente.');
           }
         })();
       }

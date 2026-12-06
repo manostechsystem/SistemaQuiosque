@@ -62,12 +62,32 @@ function lerBanco() {
 function escreverBanco(db) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
+  // 2.5.46 / perf: JSON compacto — o arquivo com indentação tinha 6,2 MB
+  // (3,7 MB compacto) e o stringify custava ~35 ms por escrita (~20 ms
+  // compacto). JSON é JSON: a leitura não depende da formatação.
+  fs.writeFileSync(tmp, JSON.stringify(db), 'utf8');
   fs.renameSync(tmp, DATA_FILE);
   const st = fs.statSync(DATA_FILE);
   cacheBanco = { mtimeMs: st.mtimeMs, size: st.size, dados: db };
   revisaoBanco++;
+  cacheRespostaDb = null; // a resposta cacheada do GET /api/db expirou
   persistirRevisao();
+}
+
+// Cache da resposta do GET /api/db (2.5.46 / perf #14): o JSON do banco
+// inteiro + o gzip dele são refeitos SÓ quando a revisão muda. Antes,
+// cada sync (PDV a cada 3 s, celular a cada 6 s) re-stringificava os
+// ~3,6 MB e re-comprimia (~150 ms de CPU por GET com gzip num banco de
+// 10 mil vendas) — medido em harness antes desta mudança.
+let cacheRespostaDb = null; // { revisao, json, gzip }
+function obterRespostaDbCacheada() {
+  const db = lerBanco();
+  if (cacheRespostaDb && cacheRespostaDb.revisao === revisaoBanco) return cacheRespostaDb;
+  const json = JSON.stringify({ ...db, _revisao: revisaoBanco });
+  let gzip = null;
+  try { gzip = zlib.gzipSync(Buffer.from(json, 'utf8')); } catch {}
+  cacheRespostaDb = { revisao: revisaoBanco, json, gzip };
+  return cacheRespostaDb;
 }
 
 // Escrita centralizada com revisão (2.5.44 / A10): TODO salvamento do
@@ -241,6 +261,26 @@ function enviarRespostaOtimizada(req, res, statusCode, headers, conteudo) {
     });
     res.end(buffer);
   }
+}
+
+// Cache de arquivos estáticos (2.5.46 / perf #14/#15): o buffer + o gzip de
+// cada arquivo são refeitos SÓ quando mtime/tamanho mudam. Antes, cada
+// carregamento relia o arquivo do disco e re-comprimia (ex.: app.js de
+// 251 KB custava ~20 ms por GET com gzip — medido em harness).
+const cacheEstaticos = new Map(); // caminho -> { mtimeMs, size, buf, gz }
+function obterEstaticoCacheado(filePath) {
+  let st;
+  try { st = fs.statSync(filePath); } catch { return null; }
+  const hit = cacheEstaticos.get(filePath);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit;
+  let buf;
+  try { buf = fs.readFileSync(filePath); } catch { return null; }
+  let gz = null;
+  try { gz = zlib.gzipSync(buf); } catch {}
+  const entry = { mtimeMs: st.mtimeMs, size: st.size, buf, gz };
+  if (cacheEstaticos.size > 200) cacheEstaticos.clear();
+  cacheEstaticos.set(filePath, entry);
+  return entry;
 }
 
 let debounceBackupTimer = null;
@@ -450,6 +490,11 @@ async function notificarAlertaEstoque(alerta) {
 
 // Compara o banco anterior com o novo e dispara push só para eventos novos
 function detectarEventosPush(dbAntes, dbDepois) {
+  // 2.5.46 / perf: sem nenhum aparelho inscrito não há o que notificar —
+  // antes, cada salvamento varria TODAS as vendas (2 Sets de 10 mil ids)
+  // e, para cada venda nova, relia vapid.json + push-estado.json, mesmo
+  // sem ninguém para receber. Um arquivo pequeno lido por salvamento.
+  try { if (!carregarInscricoesPush().length) return; } catch { return; }
   try {
     const vendasAntes = new Set(((dbAntes && dbAntes.vendas) || []).map(v => v && v.id).filter(Boolean));
     const alertasAntes = new Set(((dbAntes && dbAntes.alertasEstoque) || []).map(a => a && a.id).filter(Boolean));
@@ -1270,12 +1315,28 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
       try {
         if (fs.existsSync(DATA_FILE)) {
-          const db = lerBanco();
-          const conteudo = JSON.stringify({ ...db, _revisao: revisaoBanco });
-          enviarRespostaOtimizada(req, res, 200, {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-cache'
-          }, conteudo);
+          // 2.5.46 / perf: serve o JSON + gzip cacheados por revisão
+          // (obterRespostaDbCacheada) — sem re-stringificar nem
+          // re-comprimir o banco inteiro a cada sync.
+          const c = obterRespostaDbCacheada();
+          const aceitaGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+          if (aceitaGzip && c.gzip) {
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-cache',
+              'Content-Encoding': 'gzip',
+              'Content-Length': c.gzip.length,
+              'Vary': 'Accept-Encoding'
+            });
+            res.end(c.gzip);
+          } else {
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-cache',
+              'Content-Length': Buffer.byteLength(c.json)
+            });
+            res.end(c.json);
+          }
           return;
         }
       } catch (err) {
@@ -1326,7 +1387,11 @@ const server = http.createServer((req, res) => {
           });
 
           if (caixaFechouRecente) {
-            Backup.gerarBackup('fechamento_caixa');
+            // 2.5.46 / perf: o backup é SÍNCRONO (~300-600 ms com banco
+            // grande, medido em harness) e travava a resposta do
+            // fechamento de caixa. Responde primeiro; o backup roda logo
+            // depois, sem segurar o caixa. O backup em si continua igual.
+            setImmediate(() => { try { Backup.gerarBackup('fechamento_caixa'); } catch {} });
           } else {
             agendarBackupNuvem();
           }
@@ -1911,18 +1976,40 @@ if (typeof DATA_FILE === 'string' && fs.existsSync(DATA_FILE)) {
   } else if (['.js', '.css'].includes(ext)) {
     cacheControl = 'public, max-age=3600';
   }
+  // 2.5.46 / perf #15 (M12): o service worker NUNCA pode ficar 1 h em
+  // cache — com max-age=3600 a detecção do SW novo atrasava até 1 h e a
+  // página aberta seguia com a ponte/código velho. O SW é pequeno (6 KB);
+  // o navegador o revalida a cada carregamento.
+  if (urlPath === '/sw.js') cacheControl = 'no-cache';
 
-  fs.readFile(filePath, (err, data) => {
-    if (err) {
-      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Erro ao carregar arquivo');
-      return;
-    }
-    enviarRespostaOtimizada(req, res, 200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': cacheControl
-    }, data);
-  });
+  // 2.5.46 / perf: serve o buffer + gzip cacheados (obterEstaticoCacheado)
+  // com as mesmas regras de antes (só comprime texto > 512 bytes).
+  const estatico = obterEstaticoCacheado(filePath);
+  if (!estatico) {
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Erro ao carregar arquivo');
+    return;
+  }
+  const contentType = MIME[ext] || 'application/octet-stream';
+  const aceitaGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+  const eComprimivel = /text|javascript|json|xml|svg/i.test(contentType);
+  if (aceitaGzip && eComprimivel && estatico.gz && estatico.buf.length > 512) {
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+      'Content-Encoding': 'gzip',
+      'Content-Length': estatico.gz.length,
+      'Vary': 'Accept-Encoding'
+    });
+    res.end(estatico.gz);
+  } else {
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+      'Content-Length': estatico.buf.length
+    });
+    res.end(estatico.buf);
+  }
 });
 
 // Ouve em 0.0.0.0 para aceitar conexões locais e túneis do Cloudflare

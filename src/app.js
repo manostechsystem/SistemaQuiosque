@@ -761,7 +761,8 @@ const App = (() => {
         setTimeout(() => $('#busca').focus(), 60);
       } catch (err) {
         confirmando = false;
-        UI.toast(err.message || 'Não foi possível concluir', 'erro');
+        console.error(err);
+        UI.toast('Não foi possível concluir a venda.', 'erro');
       }
     }
 
@@ -1554,7 +1555,7 @@ const App = (() => {
           contado: fechado.contado,
           diferenca: fechado.diferenca
         }, cfg()), cfg())
-          .then(ok => ok && UI.toast('Fechamento enviado para impressão'));
+          .then(ok => UI.toast(ok ? 'Fechamento enviado para impressão' : 'Falha na impressão do fechamento', ok ? 'ok' : 'erro'));
         const dif = fechado.diferenca;
         UI.toast(dif === 0
           ? 'Caixa fechado sem diferença. Perfeito!'
@@ -2405,8 +2406,8 @@ const App = (() => {
     corpo.innerHTML = lotes.map(l => {
       const enviado = l.statusEnvio === 'enviado';
       const badgeStatus = enviado
-        ? `<span class="badge-mini" style="background:rgba(46,125,50,.12);color:#2E7D32;border:1px solid rgba(46,125,50,.3);font-size:11px;padding:3px 8px;border-radius:12px;font-weight:700" title="Enviado para ${UI.escapar(l.enviadoPara || '')} em ${UI.dataCurta(l.enviadoEm)} às ${UI.hora(l.enviadoEm)}">
-            ${UI.icone('check')} Enviado ao Contador
+        ? `<span class="badge-mini" style="background:rgba(46,125,50,.12);color:#2E7D32;border:1px solid rgba(46,125,50,.3);font-size:11px;padding:3px 8px;border-radius:12px;font-weight:700" title="Envio registrado para ${UI.escapar(l.enviadoPara || '')} em ${UI.dataCurta(l.enviadoEm)} às ${UI.hora(l.enviadoEm)}">
+            ${UI.icone('check')} Envio registrado
            </span>`
         : `<span class="badge-mini" style="background:#FFF3EB;color:#D84315;border:1px solid rgba(216,67,21,.3);font-size:11px;padding:3px 8px;border-radius:12px;font-weight:700">
             Pendente de Envio
@@ -2507,7 +2508,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
           <textarea id="modal-envio-msg" rows="5" style="width:100%;padding:10px 12px;border-radius:var(--r-campo);border:1px solid var(--borda-forte);background:var(--elevado);font-family:monospace;font-size:12px;line-height:1.45;resize:vertical">${UI.escapar(corpoEmailPadrao)}</textarea>
         </div>
         <div class="faixa-info" style="margin-top:6px;background:rgba(46,125,50,.08);border-color:rgba(46,125,50,.25);color:#2E7D32">
-          <b>Opções Rápidas de Envio:</b> Registre o envio direto pelo sistema, abra seu cliente de e-mail com os campos preenchidos e anexo baixado, ou envie o resumo pelo WhatsApp da contabilidade.
+          <b>Opções Rápidas de Envio:</b> Registre o envio manualmente no sistema, abra seu cliente de e-mail com os campos preenchidos e anexo baixado, ou envie o resumo pelo WhatsApp da contabilidade.
         </div>
       `,
       rodape: `
@@ -2523,7 +2524,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
               Abrir no E-mail
             </button>
             <button class="btn-primario" id="modal-btn-enviar-direto" type="button">
-              ${UI.icone('check')} Enviar Direto & Registrar
+              ${UI.icone('check')} Registrar Envio Manual
             </button>
           </div>
         </div>
@@ -2548,7 +2549,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
       DB.marcarLoteEnviado(lote.id, dest, rem);
       UI.fecharModal();
       renderLotesFiscais();
-      UI.toast(`Lote fiscal registrado como ENVIADO com sucesso para ${dest}!`, 'ok');
+      UI.toast(`Envio do lote registrado para ${dest}. Confirme o recebimento com o contador.`, 'ok');
     };
 
     // 2. Abrir no Cliente de E-mail (mailto:)
@@ -3271,7 +3272,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
   function aplicarLogoSistema(logoUrl) {
     let src = logoUrl;
     if (!src || src.includes('logo.png')) {
-      src = 'assets/manostech-logo.png?v=2.4.6';
+      src = 'assets/manostech-logo.png?v=2.5.46';
     }
     const logoTopo = $('#app-logo-topo');
     if (logoTopo) {
@@ -3916,7 +3917,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
 
         const statusBadge = `<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;background:rgba(34,197,94,0.15);color:#22c55e;border-radius:12px;font-size:11.5px;font-weight:900;border:1px solid rgba(34,197,94,0.3);margin-bottom:8px">
             <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 6px #22c55e"></span>
-            Acesso 24h Permanente (PC Ligado ou Desligado)
+            Acesso remoto
           </div>`;
 
         elCorpo.innerHTML = `
@@ -3928,7 +3929,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                 ${statusBadge}
                 <div>
                   <span style="display:inline-block;padding:5px 14px;background:rgba(0,210,255,0.15);color:var(--primaria);border-radius:12px;font-size:13px;font-weight:900;border:1px solid rgba(0,210,255,0.3)">
-                    Acesso Nuvem 24h: manostech.quiosque
+                    Acesso via nuvem
                   </span>
                   <div style="font-size:11.5px;color:var(--tinta-2);margin-top:5px;font-weight:700">
                     ${UI.escapar(dados.loja || 'ManosTech System')} · Sincronização Inteligente
@@ -3944,7 +3945,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
               <!-- Instruções -->
               <div style="font-size:12px;line-height:1.45;color:var(--tinta-2);text-align:left;background:var(--papel);padding:10px 12px;border-radius:10px;border:1px solid var(--borda-forte);margin-bottom:10px">
                 <div style="font-weight:800;color:var(--primaria);margin-bottom:3px">Como Funciona o Acesso Móvel:</div>
-                <div style="margin-bottom:3px"><b>Aponte a câmera do celular:</b> Abre o Web App oficial 24h na Nuvem (ou instale o APK).</div>
+                <div style="margin-bottom:3px"><b>Aponte a câmera do celular:</b> Abre o Web App oficial na nuvem (ou instale o APK).</div>
                 <div style="margin-bottom:3px"><b>Computador Desligado:</b> O celular continua funcionando normalmente com backup em tempo real na Nuvem!</div>
                 <div><b>Sem Internet:</b> Funciona 100% offline no celular pelo cache local do sistema.</div>
               </div>
@@ -3957,7 +3958,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                 </button>
               </div>
               <div style="font-size:11px;color:var(--tinta-3);margin-top:6px;text-align:left">
-                <b>Link Permanente 24h:</b> <span style="color:var(--primaria);font-weight:800">${dados.urlFinal}</span>
+                <b>Link de acesso:</b> <span style="color:var(--primaria);font-weight:800">${dados.urlFinal}</span>
               </div>
               ${dados.urlLocal ? `
               <div style="font-size:10.5px;color:var(--tinta-3);margin-top:3px;text-align:left">
@@ -4066,10 +4067,12 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                   UI.toast('Aparelho desconectado com sucesso!', 'ok');
                   recarregarModalDispositivos();
                 } else {
-                  UI.toast(d.erro || 'Falha ao desconectar', 'alerta');
+                  console.warn('[DISPOSITIVOS] Falha ao desconectar:', d.erro);
+                  UI.toast('Falha ao desconectar', 'alerta');
                 }
               } catch (err) {
-                UI.toast(err.message, 'alerta');
+                console.warn('[DISPOSITIVOS] Erro ao desconectar:', err);
+                UI.toast('Falha ao desconectar', 'alerta');
               }
             }
           };
@@ -4091,12 +4094,13 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
         });
 
       } catch (err) {
+        console.error('[DISPOSITIVOS] Falha ao carregar conexões:', err);
         const elCorpo = document.getElementById('modal-corpo');
         if (elCorpo) {
           elCorpo.innerHTML = `
             <div style="text-align:center;padding:20px;color:var(--alerta)">
               <p style="font-weight:800;margin-bottom:8px">Falha ao carregar conexões no servidor local.</p>
-              <p style="font-size:12px">${UI.escapar(err.message)}</p>
+              <p style="font-size:12px">Verifique se o computador está ligado e tente novamente.</p>
             </div>
           `;
         }
@@ -4756,7 +4760,8 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
             UI.toast('Backup compactado e sincronizado com sucesso na nuvem!', 'ok');
             atualizarStatusUltimoBackup();
           } else {
-            UI.toast(dados.erro || 'Falha ao gerar backup', 'erro');
+            console.warn('[BACKUP] Falha ao gerar backup:', dados.erro);
+            UI.toast('Falha ao gerar backup', 'erro');
           }
         } catch (err) {
           UI.toast('Erro ao contatar serviço de backup local.', 'erro');
@@ -4811,10 +4816,10 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
                 <h4 style="font-size:14px;font-weight:900;color:var(--tinta);margin:0">Restaurar Senha Padrão de Fábrica</h4>
               </div>
               <p style="font-size:12px;color:var(--tinta-2);margin-bottom:12px;line-height:1.4">
-                Redefine a senha do usuário <b>Administrador</b> para a senha inicial padrão: <code style="color:var(--primaria);font-weight:900;font-size:13px">admin</code>.
+                Redefine a senha do usuário <b>Administrador</b> para a senha inicial padrão de fábrica.
               </p>
               <button class="btn-primario" id="btn-rec-padrao" type="button" style="width:100%;height:40px;font-weight:700;font-size:13px">
-                ${UI.icone('raio')} Restaurar Senha para "admin"
+                ${UI.icone('raio')} Restaurar senha padrão
               </button>
             </div>
 
@@ -4830,7 +4835,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
                 Digite a Chave Mestra de Suporte (disponível no manual ou com o suporte ManosTech) e defina sua nova senha:
               </p>
               <div style="display:flex;flex-direction:column;gap:10px">
-                <input type="text" id="rec-chave-mestra" placeholder="Ex.: ROTA-MESTRE-9988 ou MANOS-MESTRE-9988" style="height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--borda-forte);background:var(--papel);color:var(--tinta);font-weight:700;font-size:12.5px" />
+                <input type="text" id="rec-chave-mestra" placeholder="Digite a chave mestra de suporte" style="height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--borda-forte);background:var(--papel);color:var(--tinta);font-weight:700;font-size:12.5px" />
                 <input type="password" id="rec-nova-senha" placeholder="Digite sua Nova Senha (mínimo 3 caracteres)" style="height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--borda-forte);background:var(--papel);color:var(--tinta);font-weight:700;font-size:12.5px" />
                 <button class="btn-secundario" id="btn-rec-chave" type="button" style="height:38px;font-weight:800;font-size:12.5px">
                   Salvar Nova Senha via Chave Mestra
@@ -4858,7 +4863,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
               admin.senha = hashAdmin;
               await DB.salvar();
               UI.fecharModal();
-              UI.toast('Senha do Administrador restaurada para: admin', 'sucesso');
+              UI.toast('Senha do Administrador restaurada para a senha padrão de fábrica.', 'sucesso');
               $('#login-senha').value = 'admin';
               $('#login-erro').hidden = true;
               const logado = await DB.conferirLogin(admin.usuario, 'admin');
@@ -4867,7 +4872,8 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
               UI.toast('Nenhum usuário administrador cadastrado.', 'erro');
             }
           } catch (err) {
-            UI.toast('Erro ao redefinir: ' + err.message, 'erro');
+            console.error(err);
+            UI.toast('Não foi possível redefinir a senha.', 'erro');
           }
         };
       }
@@ -4909,7 +4915,8 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
               if (logado) entrarSistema(logado);
             }
           } catch (err) {
-            UI.toast('Erro ao salvar nova senha: ' + err.message, 'erro');
+            console.error(err);
+            UI.toast('Não foi possível salvar a nova senha.', 'erro');
           }
         };
       }
@@ -4917,7 +4924,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.45';
+      let versaoLocal = '2.5.46';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {

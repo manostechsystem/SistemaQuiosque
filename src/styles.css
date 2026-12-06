@@ -261,7 +261,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-family: 'Baloo 2', sans-serif;
   font-weight: 700;
   font-size: 11px;
-  letter-spacing: .18em;
+  letter-spacing: .08em;
   color: rgba(255, 232, 196, .78);
   padding: 4px 8px;
   border: 1px solid rgba(255, 210, 150, .25);
@@ -374,7 +374,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .trilho__btn.ativo {
   color: #2A1A0F;
   background: linear-gradient(180deg, var(--primaria-clara), var(--primaria));
-  box-shadow: 0 6px 16px -6px rgba(232, 130, 10, .9), inset 0 1px 0 rgba(255, 255, 255, .45);
+  box-shadow: 0 4px 12px -6px rgba(232, 130, 10, .45), inset 0 1px 0 rgba(255, 255, 255, .45);
 }
 .trilho__btn.ativo::before {
   content: '';
@@ -838,7 +838,7 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   border-color: var(--primaria) !important;
   color: #000000 !important;
   font-weight: 800;
-  box-shadow: 0 4px 14px rgba(0, 210, 255, 0.4);
+  box-shadow: 0 2px 8px rgba(0, 210, 255, 0.25);
 }
 .cat__n {
   display: inline-block;
@@ -1912,7 +1912,7 @@ select optgroup {
   color: #FFF4EC;
   font-size: 13px;
   font-weight: 700;
-  box-shadow: 0 8px 16px -10px rgba(149, 47, 25, .8), inset 0 1px 0 rgba(255, 255, 255, .25);
+  box-shadow: 0 8px 16px -10px rgba(149, 47, 25, .45), inset 0 1px 0 rgba(255, 255, 255, .25);
   transition: filter .14s, transform .14s;
 }
 .btn-perigo:hover { filter: brightness(1.07); }
@@ -1939,7 +1939,7 @@ select optgroup {
   background: rgba(235, 140, 20, .2) !important;
   border-color: rgba(255, 185, 80, .55) !important;
   color: #FFD993 !important;
-  letter-spacing: .14em !important;
+  letter-spacing: .06em !important;
   font-weight: 800 !important;
 }
 
@@ -1962,11 +1962,6 @@ select optgroup {
   border-radius: 999px;
   box-shadow: 0 2px 6px rgba(229, 57, 53, .6);
   border: 1.5px solid #3E2211;
-  animation: pulseAlerta 1.8s infinite;
-}
-@keyframes pulseAlerta {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.15); }
 }
 
 .trilho__btn--voltar {
@@ -2676,28 +2671,15 @@ select optgroup {
   position: relative;
   animation: loginIn .25s ease-out;
 }
+/* UNSLOP 2.5.46: selo do robô estático — sem flutuação em loop nem glow.
+   (A regra só valeria se algum HTML carregasse styles.css com a classe;
+   hoje nenhum carrega — mobile.html tem estilo próprio e não a define.) */
 .autoupdate-robo-badge {
   width: 90px;
   height: 90px;
   margin: 0 auto 16px;
   display: block;
   object-fit: contain;
-  filter: drop-shadow(0 0 16px rgba(0, 210, 255, 0.4));
-  animation: flutuarRobo 3s ease-in-out infinite;
-}
-@keyframes flutuarRobo {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-
-@keyframes giroSuave {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes pulseGlow {
-  0%, 100% { filter: drop-shadow(0 0 6px rgba(0, 210, 255, 0.4)); }
-  50% { filter: drop-shadow(0 0 16px rgba(0, 210, 255, 0.8)); }
 }
 
 /* ================== UNSLOP: TIPOGRAFIA & FOCO ================== */
