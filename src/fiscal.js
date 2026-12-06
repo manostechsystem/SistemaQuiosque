@@ -8,7 +8,7 @@
 
 const Fiscal = (() => {
   let configurado = false;
-  const VERSAO_APP = '2.5.45'; // usada em <verProc> do lote XML; acompanhar o bump de package.json
+  const VERSAO_APP = '2.5.46'; // usada em <verProc> do lote XML; acompanhar o bump de package.json
 
   /* ========================================================
      TABELAS E CONFIGURAÇÕES DA OPÇÃO C (ADQUIRENTES SMARTPOS)

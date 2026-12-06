@@ -4,16 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ManosTech System</title>
-  <link rel="stylesheet" href="styles.css?v=2.4.7" />
+  <link rel="stylesheet" href="styles.css?v=2.5.46" />
 </head>
 <body>
   <!-- Tela de Cadastro Inicial do Estabelecimento (Primeiro Acesso) -->
   <div class="login" id="tela-cadastro-inicial" hidden>
     <div class="login__caixa" style="max-width:500px;padding:28px 24px">
-      <img src="assets/manostech-logo.png?v=2.4.6" alt="ManosTech System" style="height:150px;max-height:160px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" id="init-logo-preview" />
+      <img src="assets/manostech-logo.png?v=2.5.46" alt="ManosTech System" style="height:150px;max-height:160px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" id="init-logo-preview" />
       <h1 class="login-header-tit">Configuração Inicial do Sistema</h1>
       <p class="login-header-sub">
-        Bem-vindo ao <b>ManosTech System</b>! Cadastre os dados do seu estabelecimento para começar:
+        Cadastre os dados do seu estabelecimento para começar:
       </p>
 
       <form id="form-cadastro-inicial" class="form-cadastro">
@@ -83,7 +83,7 @@
   <!-- Tela de login -->
   <div class="login" id="tela-login">
     <div class="login__caixa">
-      <img src="assets/manostech-logo.png?v=2.4.6" alt="ManosTech System" class="login__logo" id="app-logo-login" style="height:160px;max-height:180px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" />
+      <img src="assets/manostech-logo.png?v=2.5.46" alt="ManosTech System" class="login__logo" id="app-logo-login" style="height:160px;max-height:180px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" />
       <h1 class="login__tit" id="login-tit">ManosTech System</h1>
       <p class="login__sub" id="login-sub">Quem está operando?</p>
       <div class="login__usuarios" id="login-usuarios"></div>
@@ -111,7 +111,7 @@
           Computador novo? Restaurar backup por CNPJ
         </button>
         <div style="font-size:11px;color:var(--tinta-3);margin-top:4px">
-          ManosTech System · v2.5.45
+          ManosTech System · v2.5.46
         </div>
       </div>
     </div>
@@ -286,7 +286,7 @@
           <div class="carrinho__tit">
             <div style="display:flex;align-items:center;gap:8px">
               <h2>Carrinho</h2>
-              <span id="carrinho-badge-comanda" class="chip" style="font-size:11px;padding:3px 8px;font-weight:800;background:var(--papel);color:var(--primaria);border:1px solid var(--borda-suave);border-radius:6px" title="Pedido atual do dia (reinicia diariamente)">Pedido #001</span>
+              <span id="carrinho-badge-comanda" class="chip" style="font-size:11px;padding:4px 8px;font-weight:800;background:var(--papel);color:var(--primaria);border:1px solid var(--borda-suave);border-radius:6px" title="Pedido atual do dia (reinicia diariamente)">Pedido #001</span>
             </div>
             <button class="btn-fantasma" id="btn-limpar" title="Esvaziar carrinho">
               <svg class="ic" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
@@ -407,7 +407,7 @@
                 <div class="faixa-info" style="background:#FFF3EB;border-color:#F58220;color:#9E3B06;padding:14px 18px;display:flex;align-items:flex-start;gap:12px;border-radius:12px">
                   <svg class="ic" viewBox="0 0 24 24" style="width:24px;height:24px;flex:none;color:#D84315"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                   <div style="flex:1">
-                    <div style="font-size:14px;font-weight:800;margin-bottom:4px">ATENÇÃO: PRODUTOS COM ESTOQUE BAIXO OU ZERADO!</div>
+                    <div style="font-size:14px;font-weight:800;margin-bottom:4px">Atenção: produtos com estoque baixo ou zerado</div>
                     <div id="alerta-estoque-lista" style="font-size:12.5px;line-height:1.5"></div>
                   </div>
                 </div>
@@ -470,7 +470,7 @@
           <div style="margin:0 24px 20px" id="alertas-cards-criticos-container">
             <h3 style="font-size:14px;font-weight:800;color:var(--tinta);margin-bottom:10px;display:flex;align-items:center;gap:8px">
               <span class="alerta-pulsar"></span>
-              Produtos que precisam de reposição AGORA
+              Produtos que precisam de reposição agora
               <span class="badge-mini" id="alertas-qtd-criticos" style="background:#D84315;color:#fff;font-size:11px;padding:2px 8px;border-radius:12px">0</span>
             </h3>
             <div class="alertas-grade-criticos" id="alertas-grade-criticos">
@@ -548,7 +548,7 @@
               </thead>
               <tbody id="compras-corpo"></tbody>
             </table>
-            <div class="vazio" id="compras-vazio" hidden>Nenhuma nota importada ainda. Importe seu primeiro XML de compra!</div>
+            <div class="vazio" id="compras-vazio" hidden>Nenhuma nota importada ainda. Importe seu primeiro XML de compra.</div>
           </div>
         </div>
 
@@ -588,7 +588,7 @@
               </thead>
               <tbody id="inv-corpo"></tbody>
             </table>
-            <div class="vazio" id="inv-vazio" hidden>Nenhum investimento lançado no período. Lance sua primeira matéria-prima!</div>
+            <div class="vazio" id="inv-vazio" hidden>Nenhum investimento lançado no período. Lance sua primeira matéria-prima.</div>
           </div>
         </div>
 
@@ -1235,7 +1235,7 @@
                   Desenvolvido por: <span style="color:var(--primaria-forte)">ManosTech System</span>
                 </div>
                 <div style="font-size:12px;color:var(--tinta-2);font-weight:700;margin-top:2px">
-                  Versão do Software: <b id="lbl-versao-sistema">v2.5.45 (Build 2026)</b> · Canal Estável
+                  Versão do Software: <b id="lbl-versao-sistema">v2.5.46 (Build 2026)</b> · Canal Estável
                 </div>
               </div>
 
@@ -1269,6 +1269,6 @@
   <script src="fiscal.js"></script>
   <script src="printer.js"></script>
   <script src="components.js"></script>
-  <script src="app.js?v=2.4.7"></script>
+  <script src="app.js?v=2.5.46"></script>
 </body>
 </html>
