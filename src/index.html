@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ManosTech System</title>
-  <link rel="stylesheet" href="styles.css?v=2.5.51" />
+  <link rel="stylesheet" href="styles.css?v=2.5.52" />
 </head>
 <body>
   <!-- Tela de Cadastro Inicial do Estabelecimento (Primeiro Acesso) -->
   <div class="login" id="tela-cadastro-inicial" hidden>
     <div class="login__caixa" style="max-width:500px;padding:28px 24px">
-      <img src="assets/manostech-logo.png?v=2.5.51" alt="ManosTech System" style="height:150px;max-height:160px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" id="init-logo-preview" />
+      <img src="assets/manostech-logo.png?v=2.5.52" alt="ManosTech System" style="height:150px;max-height:160px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" id="init-logo-preview" />
       <h1 class="login-header-tit">Configuração Inicial do Sistema</h1>
       <p class="login-header-sub">
         Cadastre os dados do seu estabelecimento para começar:
@@ -83,7 +83,7 @@
   <!-- Tela de login -->
   <div class="login" id="tela-login">
     <div class="login__caixa">
-      <img src="assets/manostech-logo.png?v=2.5.51" alt="ManosTech System" class="login__logo" id="app-logo-login" style="height:160px;max-height:180px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" />
+      <img src="assets/manostech-logo.png?v=2.5.52" alt="ManosTech System" class="login__logo" id="app-logo-login" style="height:160px;max-height:180px;max-width:320px;object-fit:contain;margin:0 auto 16px;display:block" />
       <h1 class="login__tit" id="login-tit">ManosTech System</h1>
       <p class="login__sub" id="login-sub">Quem está operando?</p>
       <div class="login__usuarios" id="login-usuarios"></div>
@@ -111,7 +111,7 @@
           Computador novo? Restaurar backup por CNPJ
         </button>
         <div style="font-size:11px;color:var(--tinta-3);margin-top:4px">
-          ManosTech System · v2.5.51
+          ManosTech System · v2.5.52
         </div>
       </div>
     </div>
@@ -896,6 +896,11 @@
               </div>
             </div>
 
+            <!-- 2.5.52 / Correção: o painel do túnel fixo é configuração interna -->
+            <!-- da ManosTech — só é injetado aqui depois da Chave Mestra de -->
+            <!-- Suporte (o campo do token nunca existe no DOM antes disso). -->
+            <div id="painel-tunel-fixo-slot"></div>
+
             <!-- APARÊNCIA E TEMA VISUAL DO SISTEMA -->
             <details class="painel" style="margin-top:16px">
               <summary style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;list-style:none">
@@ -1235,7 +1240,7 @@
                   Desenvolvido por: <span style="color:var(--primaria-forte)">ManosTech System</span>
                 </div>
                 <div style="font-size:12px;color:var(--tinta-2);font-weight:700;margin-top:2px">
-                  Versão do Software: <b id="lbl-versao-sistema">v2.5.51 (Build 2026)</b> · Canal Estável
+                  Versão do Software: <b id="lbl-versao-sistema">v2.5.52 (Build 2026)</b> · Canal Estável
                 </div>
               </div>
 
@@ -1243,6 +1248,11 @@
                 <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
                 Verificar Atualizações
               </button>
+            </div>
+
+            <!-- 2.5.52 / Correção: o túnel fixo é configuração interna da ManosTech — só atrás da Chave Mestra de Suporte -->
+            <div style="margin-top:16px;text-align:right">
+              <button class="btn-secundario" id="btn-suporte-tunel-fixo" type="button" style="font-weight:700;font-size:12px">Suporte ManosTech — configuração interna</button>
             </div>
           </div>
         </div>
@@ -1269,6 +1279,6 @@
   <script src="fiscal.js"></script>
   <script src="printer.js"></script>
   <script src="components.js"></script>
-  <script src="app.js?v=2.5.51"></script>
+  <script src="app.js?v=2.5.52"></script>
 </body>
 </html>

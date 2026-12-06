@@ -11,6 +11,7 @@ let listeners = [];
 let autoRestartTimeout = null;
 let portaServidor = 3000;
 let tunnelFixo = false; // true quando há token de túnel fixo (Cloudflare Zero Trust)
+let reinicioManual = false; // true enquanto reiniciar() aguarda o close do processo velho
 let ultimoPublish = { ok: null, at: null, erro: null }; // último resultado da publicação no GitHub
 
 function encontrarExecutavel() {
@@ -226,9 +227,24 @@ function obterUrlFixa() {
   return '';
 }
 
+// Há token de túnel fixo configurado? (env ou arquivo). Só booleano —
+// o valor do token NUNCA sai daqui (K2: nunca volta para o cliente).
+function temTokenFixo() {
+  if ((process.env.CLOUDFLARE_TUNNEL_TOKEN || '').trim()) return true;
+  for (const p of [path.join(DATA_DIR, 'tunnel_token.txt'), path.join(__dirname, 'tunnel_token.txt')]) {
+    try {
+      if (fs.existsSync(p) && fs.readFileSync(p, 'utf8').trim()) return true;
+    } catch {}
+  }
+  return false;
+}
+
 async function iniciar(porta = 3000) {
   portaServidor = porta;
   if (tunnelProcess) return;
+  // 2.5.52: tunnelFixo nunca voltava a false — todo início re-deriva
+  // o modo do token presente (ou da falta dele).
+  tunnelFixo = false;
 
   tunnelStatus = 'conectando';
   let bin = encontrarExecutavel();
@@ -313,7 +329,8 @@ async function iniciar(porta = 3000) {
       currentTunnelUrl = '';
 
       // Tenta reiniciar após 6 segundos se fechou inesperadamente
-      if (!autoRestartTimeout) {
+      // (não quando um reinício manual já está cuidando da volta).
+      if (!reinicioManual && !autoRestartTimeout) {
         autoRestartTimeout = setTimeout(() => {
           autoRestartTimeout = null;
           iniciar(portaServidor);
@@ -346,6 +363,46 @@ function parar() {
   }
   tunnelStatus = 'offline';
   currentTunnelUrl = '';
+  // 2.5.52: tunnelFixo nunca voltava a false — sem ele o status
+  // seguiria dizendo "fixo" depois de remover o token.
+  tunnelFixo = false;
+}
+
+// 2.5.52: reinicia o túnel com a sequência certa — mata o processo
+// velho, ESPERA o close (sem deixar o auto-restart de 6 s criar um
+// segundo processo) e só então chama iniciar(). Usado ao salvar ou
+// remover o token fixo. iniciar() já retorna cedo se tunnelProcess
+// existe, então o novo processo nunca disputa com o velho.
+async function reiniciar(porta) {
+  portaServidor = porta || portaServidor;
+  if (autoRestartTimeout) {
+    clearTimeout(autoRestartTimeout);
+    autoRestartTimeout = null;
+  }
+  if (!tunnelProcess) {
+    tunnelStatus = 'offline';
+    currentTunnelUrl = '';
+    await iniciar(portaServidor);
+    return;
+  }
+  reinicioManual = true;
+  const proc = tunnelProcess;
+  const morreu = new Promise(resolve => {
+    const t = setTimeout(() => resolve(false), 8000);
+    proc.once('close', () => { clearTimeout(t); resolve(true); });
+  });
+  try { proc.kill(); } catch {}
+  const fechou = await morreu;
+  if (!fechou) {
+    // Processo teimoso: força o fim antes de subir o novo.
+    try { proc.kill('SIGKILL'); } catch {}
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  reinicioManual = false;
+  tunnelProcess = null;
+  tunnelStatus = 'offline';
+  currentTunnelUrl = '';
+  await iniciar(portaServidor);
 }
 
 function obterStatus() {
@@ -354,6 +411,9 @@ function obterStatus() {
     url: currentTunnelUrl,
     urlMobile: currentTunnelUrl ? `${currentTunnelUrl}/mobile.html` : '',
     fixo: tunnelFixo,
+    // 2.5.52: só booleanos e a URL pública — o token nunca sai daqui.
+    temToken: temTokenFixo(),
+    urlFixa: obterUrlFixa(),
     ultimoPublish: { ...ultimoPublish }
   };
 }
@@ -365,6 +425,7 @@ process.on('SIGTERM', parar);
 module.exports = {
   iniciar,
   parar,
+  reiniciar,
   obterStatus,
   registrarListener
 };

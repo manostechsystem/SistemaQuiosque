@@ -3323,7 +3323,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
   function aplicarLogoSistema(logoUrl) {
     let src = logoUrl;
     if (!src || src.includes('logo.png')) {
-      src = 'assets/manostech-logo.png?v=2.5.51';
+      src = 'assets/manostech-logo.png?v=2.5.52';
     }
     const logoTopo = $('#app-logo-topo');
     if (logoTopo) {
@@ -3632,6 +3632,158 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
     }
 
     await carregarImpressoras();
+
+    // 2.5.52 / Correção: entrar na vista Config sempre esconde o painel
+    // do túnel e apaga a chave da memória — precisa da chave outra vez.
+    ocultarPainelTunelFixo();
+  }
+
+  // 2.5.52 / Correção: o painel do túnel fixo só existe atrás da Chave
+  // Mestra de Suporte. A chave fica SÓ em memória nesta página (nunca em
+  // localStorage); ao sair da vista Config ela é apagada e o painel some.
+  let chaveMestraSuporte = null;
+
+  function ocultarPainelTunelFixo() {
+    chaveMestraSuporte = null;
+    const slot = $('#painel-tunel-fixo-slot');
+    if (slot) slot.innerHTML = '';
+  }
+
+  function revelarPainelTunelFixo() {
+    const slot = $('#painel-tunel-fixo-slot');
+    if (!slot) return;
+    slot.innerHTML = `
+            <div class="painel" id="painel-tunel-fixo" style="margin-top:16px">
+              <h3>Endereço fixo do celular</h3>
+              <p style="font-size:12.5px;color:var(--tinta-2);line-height:1.4;margin-bottom:12px">
+                O celular do dono abre o sistema por um endereço na internet. Sem o token, esse endereço muda toda vez que o aplicativo abre — e o celular perde a conexão, o QR e as notificações. Cole o token do túnel uma vez e o endereço fica fixo.
+              </p>
+              <div class="campo">
+                <label>Token do túnel (Cloudflare)</label>
+                <input type="password" id="cfg-tunel-token" placeholder="Cole aqui o token do túnel" autocomplete="off" />
+                <div style="font-size:11.5px;color:var(--tinta-3);margin-top:4px;line-height:1.4">Onde pegar: Cloudflare → Zero Trust → Networks → Tunnels → quiosque → Configure → copiar o token. O token fica só neste computador e nunca é mostrado novamente.</div>
+              </div>
+              <div class="campo">
+                <label>Endereço fixo</label>
+                <input type="text" id="cfg-tunel-url" value="https://quiosque.manostech-system.com.br" />
+              </div>
+              <div id="cfg-tunel-status" style="font-size:12px;line-height:1.5;color:var(--tinta-2);background:var(--afundado);padding:8px 12px;border-radius:8px;margin-bottom:12px">Verificando o endereço…</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn-primario" id="btn-salvar-tunel-fixo" type="button">Salvar e fixar o endereço</button>
+                <button class="btn-secundario" id="btn-remover-tunel-fixo" type="button">Remover token (voltar ao link automático)</button>
+              </div>
+            </div>`;
+    const btnSalvar = $('#btn-salvar-tunel-fixo');
+    if (btnSalvar) btnSalvar.onclick = salvarTunelFixo;
+    const btnRemover = $('#btn-remover-tunel-fixo');
+    if (btnRemover) btnRemover.onclick = removerTunelFixo;
+    atualizarStatusTunelFixo();
+  }
+
+  async function pedirChaveMestraSuporte() {
+    const vals = await promptCampos({
+      titulo: 'Suporte ManosTech',
+      aviso: 'Área interna da ManosTech. Digite a Chave Mestra de Suporte para revelar a configuração do endereço fixo do celular.',
+      campos: [{ id: 'chave', rotulo: 'Chave Mestra de Suporte', tipo: 'password', placeholder: 'Digite a chave mestra de suporte', dica: 'Disponível no manual ou com o suporte ManosTech.' }],
+      textoBotao: 'Validar'
+    });
+    if (!vals || !vals.chave) return;
+    try {
+      const resp = await fetch('/api/suporte/validar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chaveMestra: vals.chave }) });
+      if (resp.ok) {
+        chaveMestraSuporte = vals.chave;
+        revelarPainelTunelFixo();
+        UI.toast('Configuração interna liberada nesta sessão.');
+      } else {
+        UI.toast('Chave inválida.', 'erro');
+      }
+    } catch {
+      UI.toast('Não foi possível falar com o servidor. Tente novamente.', 'erro');
+    }
+  }
+
+  // 2.5.52 / Endereço fixo do celular: o token NUNCA volta do servidor
+  // (só o booleano temToken) e nunca é exibido no campo — só "Token salvo ✓".
+  async function atualizarStatusTunelFixo() {
+    const linha = $('#cfg-tunel-status');
+    const campoToken = $('#cfg-tunel-token');
+    const campoUrl = $('#cfg-tunel-url');
+    const btnRemover = $('#btn-remover-tunel-fixo');
+    if (!linha) return;
+    try {
+      const resp = await fetch('/api/tunnel-status');
+      const d = await resp.json().catch(() => ({}));
+      if (campoUrl && d.urlFixa) campoUrl.value = d.urlFixa;
+      if (campoToken) {
+        campoToken.value = '';
+        campoToken.placeholder = d.temToken ? 'Token salvo ✓ — cole um novo token para trocar' : 'Cole aqui o token do túnel';
+      }
+      if (btnRemover) btnRemover.style.display = d.temToken ? '' : 'none';
+      if (d.fixo && d.status === 'online') {
+        linha.innerHTML = `<b style="color:#15803d">Endereço fixo ativo:</b> ${UI.escapar(String(d.url || '').replace(/^https?:\/\//, ''))} — este link não muda.`;
+      } else if (d.fixo) {
+        linha.innerHTML = `<b style="color:#92400E">Token salvo, conectando ao endereço fixo…</b> Se ficar assim, confira o token copiado.`;
+      } else if (d.temToken) {
+        linha.innerHTML = `Token salvo, mas o túnel ainda não está fixo. Salve novamente para fixar o endereço.`;
+      } else {
+        linha.innerHTML = `Nenhum token salvo — o endereço muda toda vez que o aplicativo abre.`;
+      }
+    } catch {
+      linha.textContent = 'Não foi possível verificar o endereço agora.';
+    }
+  }
+
+  async function salvarTunelFixo() {
+    const campoToken = $('#cfg-tunel-token');
+    const campoUrl = $('#cfg-tunel-url');
+    const btn = $('#btn-salvar-tunel-fixo');
+    const token = (campoToken?.value || '').trim();
+    const url = (campoUrl?.value || '').trim();
+    if (!url) { UI.toast('Informe o endereço fixo.', 'erro'); return; }
+    // Sem token novo e sem token salvo, não há o que fixar.
+    let temToken = false;
+    try { const r = await fetch('/api/tunnel-status'); const d = await r.json(); temToken = !!d.temToken; } catch {}
+    if (!token && !temToken) { UI.toast('Cole o token do túnel para fixar o endereço.', 'erro'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+    if (!chaveMestraSuporte) { UI.toast('Chave inválida.', 'erro'); return; }
+    try {
+      const corpo = { url, chaveMestra: chaveMestraSuporte };
+      if (token) corpo.token = token;
+      const resp = await fetch('/api/tunnel-fixo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+      const d = await resp.json().catch(() => ({}));
+      if (resp.ok && d.ok) {
+        if (campoToken) campoToken.value = '';
+        UI.toast('Endereço fixo ativo: o link não muda mais.');
+      } else {
+        UI.toast(d.erro || 'Não foi possível fixar o endereço.', 'erro');
+      }
+    } catch {
+      UI.toast('Não foi possível falar com o servidor. Tente novamente.', 'erro');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Salvar e fixar o endereço'; }
+      await atualizarStatusTunelFixo();
+      setTimeout(atualizarStatusTunelFixo, 4000);
+    }
+  }
+
+  async function removerTunelFixo() {
+    const ok = await UI.confirmar({
+      titulo: 'Remover o token do túnel?',
+      texto: 'O endereço do celular volta a ser automático e muda toda vez que o aplicativo abre.',
+      acao: 'Remover token',
+      perigo: true
+    });
+    if (!ok) return;
+    if (!chaveMestraSuporte) { UI.toast('Chave inválida.', 'erro'); return; }
+    try {
+      const resp = await fetch('/api/tunnel-fixo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: '', chaveMestra: chaveMestraSuporte }) });
+      const d = await resp.json().catch(() => ({}));
+      if (resp.ok && d.ok) UI.toast('Token removido — endereço voltou a ser automático.');
+      else UI.toast(d.erro || 'Não foi possível remover o token.', 'erro');
+    } catch {
+      UI.toast('Não foi possível falar com o servidor. Tente novamente.', 'erro');
+    }
+    await atualizarStatusTunelFixo();
   }
 
   async function salvarConfig() {
@@ -3993,7 +4145,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                 <b>Endereço fixo ativo:</b> ${UI.escapar(String(dados.urlTunnel || '').replace(/^https?:\/\//, '').split('/')[0] || 'quiosque.manostech-system.com.br')} — este link não muda.
               </div>` : `
               <div style="background:#FEF3C7;border:1.5px solid #F59E0B;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.5;color:#92400E;text-align:left;margin-bottom:12px">
-                <b>Atenção: este link é temporário</b> e muda toda vez que o aplicativo abre. Para fixar o endereço <b>quiosque.manostech-system.com.br</b>, coloque o arquivo <b>tunnel_token.txt</b> (com o token do túnel) e o <b>tunnel_url_fixa.txt</b> (com https://quiosque.manostech-system.com.br) na pasta de dados e reinicie o aplicativo.
+                <b>Atenção: este link é temporário</b> e muda toda vez que o aplicativo abre. Para fixar o endereço, o suporte ManosTech configura o token do túnel.
               </div>`}
 
               <!-- Imagem do QR Code -->
@@ -4653,6 +4805,10 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
     });
 
     $('#btn-salvar-config').onclick = salvarConfig;
+    // 2.5.52 / Correção: o painel do túnel só existe após a chave — os
+    // botões dele são ligados em revelarPainelTunelFixo(). Aqui só o
+    // botão discreto de suporte.
+    if ($('#btn-suporte-tunel-fixo')) $('#btn-suporte-tunel-fixo').onclick = pedirChaveMestraSuporte;
     if ($('#btn-conectar-celular-qrcode')) {
       $('#btn-conectar-celular-qrcode').onclick = abrirQrCodeConexaoMobile;
     }
@@ -4987,7 +5143,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.51';
+      let versaoLocal = '2.5.52';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
