@@ -3294,7 +3294,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
   function aplicarLogoSistema(logoUrl) {
     let src = logoUrl;
     if (!src || src.includes('logo.png')) {
-      src = 'assets/manostech-logo.png?v=2.5.49';
+      src = 'assets/manostech-logo.png?v=2.5.50';
     }
     const logoTopo = $('#app-logo-topo');
     if (logoTopo) {
@@ -3959,6 +3959,14 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
                 </div>
               </div>
 
+              ${dados.fixo ? `
+              <div style="background:rgba(34,197,94,0.12);border:1.5px solid rgba(34,197,94,0.4);border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.5;color:#15803d;text-align:left;margin-bottom:12px">
+                <b>Endereço fixo ativo:</b> ${UI.escapar(String(dados.urlTunnel || '').replace(/^https?:\/\//, '').split('/')[0] || 'quiosque.manostech-system.com.br')} — este link não muda.
+              </div>` : `
+              <div style="background:#FEF3C7;border:1.5px solid #F59E0B;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.5;color:#92400E;text-align:left;margin-bottom:12px">
+                <b>Atenção: este link é temporário</b> e muda toda vez que o aplicativo abre. Para fixar o endereço <b>quiosque.manostech-system.com.br</b>, coloque o arquivo <b>tunnel_token.txt</b> (com o token do túnel) e o <b>tunnel_url_fixa.txt</b> (com https://quiosque.manostech-system.com.br) na pasta de dados e reinicie o aplicativo.
+              </div>`}
+
               <!-- Imagem do QR Code -->
               <div style="background:#FFF;padding:10px;display:inline-block;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,0.3);border:1.5px solid var(--borda-forte);margin-bottom:12px">
                 <img src="${dados.qrCode}" alt="QR Code" style="width:190px;height:190px;display:block" />
@@ -3968,7 +3976,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
               <div style="font-size:12px;line-height:1.45;color:var(--tinta-2);text-align:left;background:var(--papel);padding:10px 12px;border-radius:10px;border:1px solid var(--borda-forte);margin-bottom:10px">
                 <div style="font-weight:800;color:var(--primaria);margin-bottom:3px">Como Funciona o Acesso Móvel:</div>
                 <div style="margin-bottom:3px"><b>Aponte a câmera do celular:</b> Abre o Web App oficial na nuvem (ou instale o APK).</div>
-                <div style="margin-bottom:3px"><b>Computador Desligado:</b> O celular continua funcionando normalmente com backup em tempo real na Nuvem!</div>
+                <div style="margin-bottom:3px"><b>Computador desligado:</b> o celular continua com os dados em cache e sincroniza quando o computador voltar.</div>
                 <div><b>Sem Internet:</b> Funciona 100% offline no celular pelo cache local do sistema.</div>
               </div>
 
@@ -4946,7 +4954,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.49';
+      let versaoLocal = '2.5.50';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
