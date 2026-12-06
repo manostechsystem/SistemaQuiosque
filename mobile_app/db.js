@@ -92,7 +92,7 @@ const DB = (() => {
       larguraCozinha: 80,
       comandaVias: 1,
       semeado: false,
-      versaoCatalogo: 4,
+      versaoCatalogo: 5,
       logo: '',
       logoMonocromatica: '',
       imprimirLogoCupom: true,
@@ -199,21 +199,28 @@ const DB = (() => {
       PADRAO.produtos.forEach(p => {
         if (!ids.has(p.id) && !nomes.has(normalizarNomeProduto(p.nome))) produtos.push(structuredClone(p));
       });
-      const idsCat = new Set((categorias || []).map(c => c.id));
-      PADRAO.categorias.forEach(c => { if (!idsCat.has(c.id)) categorias.push(structuredClone(c)); });
+      // Categorias do menu que já existem ficam com a ordem do PADRAO
+      // (a ordem da lista do dono) — id e nome não mudam, só a ordem de
+      // exibição é corrigida.
+      PADRAO.categorias.forEach(c => {
+        const existente = (categorias || []).find(x => x.id === c.id);
+        if (existente) existente.ordem = c.ordem;
+        else categorias.push(structuredClone(c));
+      });
     }
 
-    // 2.5.48 / migração do cardápio (versão 3 → 4, one-shot): o menu do
-    // PADRAO é MESCLADO no catálogo existente — os itens que faltam são
-    // somados, sem remover nem sobrescrever nada do usuário (o catálogo
-    // vazio continua recebendo o menu inteiro). A trava é a versão, não
-    // o vazio — depois de migrado, esvaziar o catálogo de propósito NÃO
-    // ressemeia. Categorias existentes são preservadas (o menu é somado
-    // por id).
-    if ((estado.config.versaoCatalogo || 0) < 4) {
+    // 2.5.49 / migração do cardápio (versão 4 → 5, one-shot): a 2.5.47
+    // carimbou com 4 os arquivos que já tinham produtos, então a mescla
+    // da 2.5.48 (portão < 4) nunca rodaria neles. O menu do PADRAO é
+    // MESCLADO no catálogo existente — os itens que faltam são somados,
+    // sem remover nem sobrescrever nada do usuário. A trava é a versão,
+    // não o vazio — depois de migrado, esvaziar o catálogo de propósito
+    // NÃO ressemeia. Categorias existentes são preservadas (o menu é
+    // somado por id, com a ordem do PADRAO).
+    if ((estado.config.versaoCatalogo || 0) < 5) {
       if (!Array.isArray(estado.produtos)) estado.produtos = [];
       mesclarCardapioPadrao(estado.produtos, estado.categorias);
-      estado.config.versaoCatalogo = 4;
+      estado.config.versaoCatalogo = 5;
       await salvar();
     }
 
@@ -254,7 +261,7 @@ const DB = (() => {
 
     if (!estado.config.semeado) {
       estado.config.semeado = true;
-      estado.config.versaoCatalogo = 4;
+      estado.config.versaoCatalogo = 5;
       await salvar();
     }
     estado.produtos.forEach(p => {

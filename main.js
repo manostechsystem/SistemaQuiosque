@@ -77,7 +77,7 @@ const PADRAO = {
     larguraCozinha: 80,
     comandaVias: 1,
     semeado: true,
-    versaoCatalogo: 4
+    versaoCatalogo: 5
   }
 };
 
@@ -94,8 +94,15 @@ function mesclarCardapioPadrao(produtos, categorias) {
   PADRAO.produtos.forEach(p => {
     if (!ids.has(p.id) && !nomes.has(normalizarNomeProduto(p.nome))) produtos.push(structuredClone(p));
   });
-  const idsCat = new Set((categorias || []).map(c => c.id));
-  PADRAO.categorias.forEach(c => { if (!idsCat.has(c.id)) categorias.push(structuredClone(c)); });
+  // Categorias do menu que já existem ficam com a ordem do PADRAO
+  // (a ordem da lista do dono: Pastel Salgado, Especial, Doce, Hot Dog,
+  // Porções, Batata Chips, Pipoca Doce, Bebidas, Milho & Pamonha) — id e
+  // nome não mudam, só a ordem de exibição é corrigida.
+  PADRAO.categorias.forEach(c => {
+    const existente = (categorias || []).find(x => x.id === c.id);
+    if (existente) existente.ordem = c.ordem;
+    else categorias.push(structuredClone(c));
+  });
 }
 
 function lerDados() {
@@ -103,20 +110,21 @@ function lerDados() {
     if (!fs.existsSync(DATA_FILE)) return structuredClone(PADRAO);
     const brutos = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     const dados = { ...structuredClone(PADRAO), ...brutos, config: { ...PADRAO.config, ...brutos.config } };
-    // 2.5.48 / migração do cardápio (versão 3 → 4, one-shot): o menu do
-    // PADRAO é MESCLADO no catálogo existente — os itens que faltam são
-    // somados, sem remover nem sobrescrever nada do usuário (o catálogo
-    // vazio continua recebendo o menu inteiro). A trava é a versão, não
-    // o vazio — depois de migrado, esvaziar o catálogo de propósito NÃO
-    // ressemeia. Categorias existentes são preservadas (o menu é somado
-    // por id).
+    // 2.5.49 / migração do cardápio (versão 4 → 5, one-shot): a 2.5.47
+    // carimbou com 4 os arquivos que já tinham produtos, então a mescla
+    // da 2.5.48 (portão < 4) nunca rodaria neles. O menu do PADRAO é
+    // MESCLADO no catálogo existente — os itens que faltam são somados,
+    // sem remover nem sobrescrever nada do usuário. A trava é a versão,
+    // não o vazio — depois de migrado, esvaziar o catálogo de propósito
+    // NÃO ressemeia. Categorias existentes são preservadas (o menu é
+    // somado por id, com a ordem do PADRAO).
     if (!Array.isArray(dados.categorias)) dados.categorias = structuredClone(PADRAO.categorias);
     if (!dados.config || typeof dados.config !== 'object' || Array.isArray(dados.config)) dados.config = structuredClone(PADRAO.config);
     const versaoCatalogo = Number(dados.config.versaoCatalogo) || 0;
-    if (versaoCatalogo < 4) {
+    if (versaoCatalogo < 5) {
       if (!Array.isArray(dados.produtos)) dados.produtos = [];
       mesclarCardapioPadrao(dados.produtos, dados.categorias);
-      dados.config.versaoCatalogo = 4;
+      dados.config.versaoCatalogo = 5;
       // Persiste a migração no arquivo (escrita atômica direta: o lerDados
       // acabou de ler o arquivo, então é read-modify-write no mesmo bloco
       // síncrono — nada se entrelaça no meio. O servidor detecta a
