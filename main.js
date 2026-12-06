@@ -82,8 +82,13 @@ function salvarDados(dados) {
   try { servidor = require('./server.js'); } catch {}
   if (servidor && typeof servidor.salvarBancoComRevisao === 'function') {
     const resultado = servidor.salvarBancoComRevisao(dados, revisaoBase);
-    if (!resultado.ok && resultado.conflito) {
-      return { ok: false, conflito: true, revisao: resultado.revisao, dados: resultado.dados };
+    if (!resultado.ok) {
+      if (resultado.conflito) {
+        return { ok: false, conflito: true, revisao: resultado.revisao, dados: resultado.dados };
+      }
+      // 2.5.45 / K5: esquema inválido (ex.: banco vazio) — não finge
+      // que salvou; o renderer recebe { ok:false, erro }.
+      return { ok: false, erro: resultado.erro || 'Dados inválidos para salvar.' };
     }
     agendarBackupNuvem();
     try {
@@ -93,8 +98,10 @@ function salvarDados(dados) {
     } catch {}
     return { ok: true, revisao: resultado.revisao };
   }
-  // Fallback (servidor indisponível — não deveria acontecer): escrita
-  // direta como antes, sem checagem de revisão.
+  // Fallback (servidor indisponível — não deveria acontecer, o servidor
+  // sobe junto com o app; documentado como último recurso): escrita
+  // direta como antes, sem checagem de revisão nem de esquema. Se o
+  // módulo do servidor carregar, este caminho nunca é alcançado.
   let dbAntes = null;
   try { if (fs.existsSync(DATA_FILE)) dbAntes = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch {}
   fs.mkdirSync(DATA_DIR, { recursive: true });

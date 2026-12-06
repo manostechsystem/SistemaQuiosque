@@ -21,6 +21,14 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Verificar cópias do garçom sincronizadas
+        run: |
+          # 2.5.45 / A22: fonte única é src/garcom.html — as cópias têm que
+          # ser idênticas. Se divergirem, o build falha: sincronize antes
+          # de subir com: cp src/garcom.html garcom_app/index.html garcom.html
+          cmp -s src/garcom.html garcom_app/index.html || { echo "DIVERGENTE: src/garcom.html != garcom_app/index.html"; exit 1; }
+          cmp -s src/garcom.html garcom.html || { echo "DIVERGENTE: src/garcom.html != garcom.html"; exit 1; }
+
       - name: Setup Java JDK 17
         uses: actions/setup-java@v4
         with:
@@ -62,6 +70,9 @@ jobs:
           ./gradlew assembleDebug
           cd ..
           cp android/app/build/outputs/apk/debug/app-debug.apk output_apk/ManosTech-System.apk
+
+      - name: Sincronizar garçom_app com src/
+        run: cp src/garcom.html garcom_app/index.html
 
       - name: Build Garçom APK (ManosTech-Garcom.apk)
         run: |

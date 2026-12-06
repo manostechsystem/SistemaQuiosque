@@ -79,15 +79,114 @@ function obterRevisao() {
   return revisaoBanco;
 }
 function salvarBancoComRevisao(dados, revisaoBase) {
+  // 2.5.45 / K5: valida o esquema ANTES de escrever — um POST com {}
+  // apagava a loja inteira com 200 (só JSON válido era checado).
+  const erroEsquema = validarBanco(dados);
+  if (erroEsquema) return { ok: false, validacao: true, erro: erroEsquema };
   const dbAntes = lerBanco();
-  const base = revisaoBase != null ? Number(revisaoBase) : null;
-  if (base != null && !Number.isNaN(base) && base !== revisaoBanco) {
-    return { ok: false, conflito: true, revisao: revisaoBanco, dados: { ...dbAntes, _revisao: revisaoBanco } };
+  // 2.5.45 / K6+A23: base ausente/nula com banco não-vazio vira 409
+  // (antes pulava a checagem e sobrescrevia — o furo do C1 e o bypass
+  // do A23); base presente e não-numérica vira 400. A exceção é só a
+  // primeira escrita num banco vazio.
+  if (revisaoBase == null) {
+    if (!bancoEstaVazio(dbAntes)) {
+      return { ok: false, conflito: true, revisao: revisaoBanco, dados: { ...dbAntes, _revisao: revisaoBanco } };
+    }
+  } else {
+    const base = (typeof revisaoBase === 'number' || (typeof revisaoBase === 'string' && /^-?\d+(\.\d+)?$/.test(revisaoBase.trim()))) ? Number(revisaoBase) : NaN;
+    if (!Number.isFinite(base)) return { ok: false, validacao: true, erro: 'revisaoBase inválida.' };
+    if (base !== revisaoBanco) {
+      return { ok: false, conflito: true, revisao: revisaoBanco, dados: { ...dbAntes, _revisao: revisaoBanco } };
+    }
   }
   delete dados.revisaoBase;
   delete dados._revisao;
   escreverBanco(dados);
   return { ok: true, revisao: revisaoBanco, dbAntes };
+}
+
+// Validação de esquema do banco (2.5.45 / K5): coleções obrigatórias
+// têm que ser arrays; preço e estoque não podem ser negativos.
+function validarBanco(dados) {
+  if (!dados || typeof dados !== 'object' || Array.isArray(dados)) return 'O banco deve ser um objeto com as coleções da loja.';
+  const obrigatorias = ['produtos', 'categorias', 'vendas', 'caixas', 'funcionarios'];
+  for (const c of obrigatorias) {
+    if (!Array.isArray(dados[c])) return `Coleção obrigatória "${c}" ausente ou inválida.`;
+  }
+  for (const c of ['comandasAbertas', 'pedidosCozinhaFila', 'ajustes', 'compras', 'investimentos', 'alertasEstoque', 'lotesContabeis', 'pedidosIdempotentes']) {
+    if (dados[c] != null && !Array.isArray(dados[c])) return `Coleção "${c}" inválida.`;
+  }
+  if (dados.config == null || typeof dados.config !== 'object' || Array.isArray(dados.config)) return 'Configuração da loja ausente ou inválida.';
+  for (const p of dados.produtos) {
+    if (!p || typeof p !== 'object') return 'Produto inválido no banco.';
+    if (p.preco != null && (!Number.isFinite(Number(p.preco)) || Number(p.preco) < 0)) return `Preço inválido para "${p.nome || p.id || 'produto'}".`;
+    if (p.estoque != null && (!Number.isFinite(Number(p.estoque)) || Number(p.estoque) < 0)) return `Estoque inválido para "${p.nome || p.id || 'produto'}".`;
+  }
+  return null;
+}
+
+// Banco vazio (2.5.45 / K6): só a primeira escrita aceita vir sem base.
+// "Vazio" é não ter nenhum produto/venda/funcionário/caixa/comanda nem
+// loja configurada — o PADRAO com as 5 categorias padrão já conta como
+// dado (uma escrita sem base por cima dele seria 409).
+function bancoEstaVazio(db) {
+  if (!db || typeof db !== 'object' || Array.isArray(db)) return true;
+  const colecoes = ['produtos', 'vendas', 'funcionarios', 'caixas', 'comandasAbertas', 'categorias'];
+  if (colecoes.some(c => Array.isArray(db[c]) && db[c].length > 0)) return false;
+  if (db.config && typeof db.config === 'object' && (db.config.loja || db.config.cnpj || db.config.configurado)) return false;
+  return true;
+}
+
+// 2.5.45 / A23: o arquivo mudou no disco desde a leitura do início da
+// rota? As rotas do garçom são read-modify-write síncronas no mesmo
+// processo, mas o arquivo pode ter mudado por fora (restore, edição
+// externa, outro processo) — escrever por cima apagaria a mudança alheia.
+function bancoMudouDesdeLeitura() {
+  try {
+    if (!fs.existsSync(DATA_FILE)) return false;
+    const st = fs.statSync(DATA_FILE);
+    return !(cacheBanco.dados && cacheBanco.mtimeMs === st.mtimeMs && cacheBanco.size === st.size);
+  } catch { return false; }
+}
+
+// Escreve o banco das rotas do garçom, mas só se o arquivo não mudou
+// desde a leitura: se mudou, descarta as mutações em memória (invalida
+// o cache) e responde 409 para o cliente tentar de novo — nunca escreve
+// por cima. Devolve false quando já respondeu o 409.
+function escreverBancoSeInalterado(db, res) {
+  if (bancoMudouDesdeLeitura()) {
+    try { cacheBanco = { mtimeMs: 0, size: 0, dados: null }; lerBanco(); } catch {}
+    res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, erro: 'O banco foi atualizado por outro aparelho. Tente novamente.' }));
+    return false;
+  }
+  escreverBanco(db);
+  return true;
+}
+
+// Resumo canônico do conteúdo de um pedido (2.5.45 / A18+A19): mesa +
+// itens (produto, qtd, obs, cozinha) + obs geral + garçom, numa ordem
+// estável. Dois envios do mesmo conteúdo geram o mesmo resumo.
+function resumoPedido(mesa, itens, obs, garcomId) {
+  const norm = (Array.isArray(itens) ? itens : []).map(it => [
+    it && it.produtoId,
+    Math.max(1, Number(it && it.qtd) || 1),
+    String((it && it.obs) || '').trim(),
+    (it && it.vaiParaCozinha != null) ? !!it.vaiParaCozinha : null
+  ]).sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2])) || (a[1] - b[1]));
+  return JSON.stringify({ mesa: String(mesa || '').trim().toLowerCase(), itens: norm, obs: String(obs || '').trim(), garcomId: garcomId || '' });
+}
+
+// Idempotência por tempo (2.5.45 / A17): o registro expira em 48 h; o
+// teto de 2000 é só retaguarda — o UUID recente não é mais evictado
+// por volume (com 200, menos de um dia de serviço já duplicava retry).
+const IDEMPOTENCIA_TTL_MS = 48 * 60 * 60 * 1000;
+const IDEMPOTENCIA_MAX = 2000;
+function idempotenciaExpirada(x) {
+  if (!x || !x.criadoEm) return false;
+  const t = Date.parse(x.criadoEm);
+  if (Number.isNaN(t)) return false;
+  return (Date.now() - t) > IDEMPOTENCIA_TTL_MS;
 }
 function obterProximoNumeroComandaServidor(db, agoraIso) {
   const dataDia = (agoraIso || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
@@ -505,6 +604,19 @@ const server = http.createServer((req, res) => {
      ROTAS DA API DO GARÇOM & CARDÁPIO MÓVEL (MÓDULO GARÇOM)
      ======================================================== */
 
+  // Comparação de senha do funcionário (2.5.45 / K9): a MESMA que o
+  // login usa — formato 'salt:hash-<senha>' (senha em claro com prefixo)
+  // ou senha direta. A unificação do formato (hash de verdade) é Fase 2
+  // (K4); aqui só se garante que trocar-senha confere igual ao login.
+  // Senha vazia nunca confere.
+  function senhaFuncionarioConfere(f, usuario, senha) {
+    const s = String(senha || '').trim();
+    if (!f || !s) return false;
+    if (s === 'ROTA-MESTRE-9988' || (String(usuario || '').trim().toLowerCase() === 'admin' && s === 'admin')) return true;
+    if (f.senha && f.senha.startsWith('salt:hash-')) return f.senha.replace('salt:hash-', '') === s;
+    return f.senha === s;
+  }
+
   // 1. Login do Garçom com Validação de Primeiro Acesso
   if (pathname === '/api/garcom/login' && req.method === 'POST') {
     let corpo = '';
@@ -522,14 +634,7 @@ const server = http.createServer((req, res) => {
         }
 
         const s = String(senha || '').trim();
-        let senhaValida = false;
-        if (s === 'ROTA-MESTRE-9988' || (u === 'admin' && s === 'admin')) {
-          senhaValida = true;
-        } else if (f.senha && f.senha.startsWith('salt:hash-')) {
-          senhaValida = (f.senha.replace('salt:hash-', '') === s);
-        } else if (f.senha === s) {
-          senhaValida = true;
-        }
+        const senhaValida = senhaFuncionarioConfere(f, u, s);
 
         if (!senhaValida) {
           res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -566,13 +671,21 @@ const server = http.createServer((req, res) => {
     req.on('data', c => corpo += c);
     req.on('end', () => {
       try {
-        const { usuario, novaSenha } = JSON.parse(corpo || '{}');
+        const { usuario, novaSenha, senhaAtual } = JSON.parse(corpo || '{}');
         const db = lerBanco();
         const u = String(usuario || '').trim().toLowerCase();
         const f = (db.funcionarios || []).find(x => x.usuario === u);
         if (!f) {
           res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, erro: 'Funcionário não encontrado.' }));
+          return;
+        }
+        // 2.5.45 / K9: trocar a senha exige a senha atual (mesma
+        // comparação do login) — antes qualquer um com o link trocava a
+        // senha de qualquer garçom sem credencial nenhuma.
+        if (!senhaFuncionarioConfere(f, u, senhaAtual)) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, erro: 'Senha atual incorreta.' }));
           return;
         }
         const s = String(novaSenha || '').trim();
@@ -583,7 +696,7 @@ const server = http.createServer((req, res) => {
         }
         f.senha = 'salt:hash-' + s;
         f.trocarSenhaNoPrimeiroLogin = false;
-        escreverBanco(db);
+        if (!escreverBancoSeInalterado(db, res)) return;
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, mensagem: 'Senha alterada com sucesso! Você já pode atender.' }));
       } catch (err) {
@@ -642,33 +755,18 @@ const server = http.createServer((req, res) => {
         if (!db.pedidosCozinhaFila) db.pedidosCozinhaFila = [];
         if (!db.pedidosIdempotentes) db.pedidosIdempotentes = [];
 
-        // 2.5.44 / C4: reenvio do mesmo pedido (mesma chave, ex.: 4G perdeu
-        // a resposta) devolve a resposta original sem aplicar nada de novo.
-        const chaveIdem = (typeof idempotencia === 'string' && idempotencia.trim()) ? idempotencia.trim() : null;
-        if (chaveIdem) {
-          const ja = db.pedidosIdempotentes.find(x => x && x.chave === chaveIdem);
-          if (ja) {
-            const cmdJa = (db.comandasAbertas || []).find(c => c.id === ja.comandaId) || null;
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({
-              ok: true,
-              repetido: true,
-              comanda: cmdJa || { id: ja.comandaId, mesa: ja.mesa, total: ja.total },
-              novosItensCozinha: [],
-              mensagem: `Pedido da Mesa ${ja.mesa} enviado à Cozinha e ao Caixa!`
-            }));
-            return;
-          }
+        // 2.5.45 / K7: garçom identificado e válido ANTES de qualquer
+        // mutação ou replay — só o garcomId de um funcionário existente
+        // identifica (nome livre não é identidade: qualquer cliente HTTP
+        // lançava pedido como quem quisesse).
+        const funcGarcom = (db.funcionarios || []).find(f => garcomId && f.id === garcomId);
+        if (!funcGarcom) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, erro: 'Garçom não identificado. Faça login novamente no app do garçom.' }));
+          return;
         }
-
-        // Validação de Segurança e Turno (Anti-Avacalhação / Falta)
-        const funcGarcom = (db.funcionarios || []).find(f => 
-          (garcomId && f.id === garcomId) || 
-          (garcom && f.usuario === String(garcom).trim().toLowerCase()) ||
-          (garcom && f.nome && f.nome.toLowerCase() === String(garcom).trim().toLowerCase())
-        );
-
-        if (funcGarcom && funcGarcom.papel === 'garcom') {
+        const nomeGarcom = funcGarcom.nome || funcGarcom.usuario || 'Garçom';
+        if (funcGarcom.papel === 'garcom') {
           if (funcGarcom.ativo === false) {
             res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ ok: false, bloqueado: true, erro: 'Acesso bloqueado pelo Administrador do quiosque.' }));
@@ -677,6 +775,45 @@ const server = http.createServer((req, res) => {
           if (!funcGarcom.emTurno) {
             res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ ok: false, semPonto: true, erro: 'Você precisa bater o ponto no app antes de lançar comandas! Confirme que está no quiosque.' }));
+            return;
+          }
+        }
+
+        // 2.5.44 / C4 + 2.5.45 / A18+A19: reenvio do mesmo pedido devolve
+        // a resposta original sem aplicar nada de novo. Com UUID, a chave
+        // identifica o envio — se o conteúdo diferir do original, é 409
+        // (chave reutilizada) em vez de engolir o pedido novo. Sem UUID
+        // (APK velho), o fingerprint do conteúdo numa janela de 60 s faz
+        // o mesmo papel — depois da janela, o mesmo conteúdo é pedido novo.
+        const chaveIdem = (typeof idempotencia === 'string' && idempotencia.trim()) ? idempotencia.trim() : null;
+        const resumo = resumoPedido(mesa, itens, obs, garcomId);
+        const replay = (ja) => {
+          const cmdJa = (db.comandasAbertas || []).find(c => c.id === ja.comandaId) || null;
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({
+            ok: true,
+            repetido: true,
+            comanda: cmdJa || { id: ja.comandaId, mesa: ja.mesa, total: ja.total },
+            novosItensCozinha: [],
+            mensagem: `Pedido da Mesa ${ja.mesa} enviado à Cozinha e ao Caixa!`
+          }));
+        };
+        if (chaveIdem) {
+          const ja = db.pedidosIdempotentes.find(x => x && x.chave === chaveIdem && !idempotenciaExpirada(x));
+          if (ja) {
+            if (ja.resumo && ja.resumo !== resumo) {
+              res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, erro: 'Chave de envio reutilizada com outro conteúdo. Feche o pedido e envie novamente.' }));
+              return;
+            }
+            replay(ja);
+            return;
+          }
+        } else {
+          const agoraMs = Date.now();
+          const recente = db.pedidosIdempotentes.find(x => x && x.resumo === resumo && x.criadoEm && (agoraMs - Date.parse(x.criadoEm)) < 60000);
+          if (recente) {
+            replay(recente);
             return;
           }
         }
@@ -716,7 +853,7 @@ const server = http.createServer((req, res) => {
             mesa: mesaStr,
             abertaEm: agoraIso,
             atualizadaEm: agoraIso,
-            garcom: garcom || 'Garçom',
+            garcom: nomeGarcom,
             garcomId: garcomId || '',
             status: 'aberta',
             obs: (obs || '').trim(),
@@ -726,8 +863,8 @@ const server = http.createServer((req, res) => {
           db.comandasAbertas.push(cmd);
         } else {
           cmd.atualizadaEm = agoraIso;
-          if (garcom) cmd.garcom = garcom;
-          if (garcomId) cmd.garcomId = garcomId;
+          cmd.garcom = nomeGarcom;
+          cmd.garcomId = garcomId;
           if (obs) cmd.obs = (cmd.obs ? cmd.obs + ' | ' : '') + obs.trim();
         }
 
@@ -744,7 +881,7 @@ const server = http.createServer((req, res) => {
             obs: (it.obs || '').trim(),
             vaiParaCozinha: vaiCozinha,
             adicionadoEm: agoraIso,
-            garcom: garcom || cmd.garcom
+            garcom: nomeGarcom
           };
 
           cmd.itens.push(itemRegistro);
@@ -779,14 +916,16 @@ const server = http.createServer((req, res) => {
           novosItensCozinha,
           mensagem: `Pedido da Mesa ${cmd.mesa} enviado à Cozinha e ao Caixa!`
         };
-        // 2.5.44 / C4: guarda a chave deste envio (últimas 200, registro
-        // compacto) para o reenvio devolver a original sem duplicar.
-        if (chaveIdem) {
-          db.pedidosIdempotentes.push({ chave: chaveIdem, comandaId: cmd.id, mesa: cmd.mesa, total: cmd.total, criadoEm: agoraIso });
-          if (db.pedidosIdempotentes.length > 200) db.pedidosIdempotentes.splice(0, db.pedidosIdempotentes.length - 200);
-        }
+        // 2.5.45 / A17+A19: o registro guarda o resumo do conteúdo (A18)
+        // e a data (expiração por tempo); sem UUID, guarda só o resumo
+        // para o fingerprint da janela de 60 s. Expira por tempo (48 h)
+        // e o teto (2000) é só retaguarda — o UUID recente não é mais
+        // evictado por volume.
+        db.pedidosIdempotentes = (db.pedidosIdempotentes || []).filter(x => x && !idempotenciaExpirada(x));
+        if (db.pedidosIdempotentes.length >= IDEMPOTENCIA_MAX) db.pedidosIdempotentes.splice(0, db.pedidosIdempotentes.length - IDEMPOTENCIA_MAX + 1);
+        db.pedidosIdempotentes.push({ chave: chaveIdem || null, resumo, comandaId: cmd.id, mesa: cmd.mesa, total: cmd.total, criadoEm: agoraIso });
 
-        escreverBanco(db);
+        if (!escreverBancoSeInalterado(db, res)) return;
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(resposta));
@@ -821,10 +960,28 @@ const server = http.createServer((req, res) => {
       try {
         const { mesa, pagamento, operador, garcomId } = JSON.parse(corpo || '{}');
         const db = lerBanco();
-        const func = (db.funcionarios || []).find(f => f.id === garcomId || f.usuario === operador);
-        if (!func || (!func.podeFecharConta && func.papel !== 'admin')) {
+        // 2.5.45 / K7+K8: fechar conta exige garçom identificado pelo
+        // garcomId (nome livre não é identidade) e as mesmas travas do
+        // pedido — bloqueado ou fora de turno não fecha conta.
+        const func = (db.funcionarios || []).find(f => garcomId && f.id === garcomId);
+        if (!func) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, erro: 'Garçom não identificado. Faça login novamente no app do garçom.' }));
+          return;
+        }
+        if (!func.podeFecharConta && func.papel !== 'admin') {
           res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, erro: 'Você não tem permissão para fechar contas na mesa. Solicite ao caixa do quiosque.' }));
+          return;
+        }
+        if (func.ativo === false) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, bloqueado: true, erro: 'Acesso bloqueado pelo Administrador do quiosque.' }));
+          return;
+        }
+        if (func.papel === 'garcom' && !func.emTurno) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, semPonto: true, erro: 'Você precisa bater o ponto no app antes de fechar contas!' }));
           return;
         }
 
@@ -891,7 +1048,7 @@ const server = http.createServer((req, res) => {
         // Venda nova: dispara push (o estado evita repetir se o mesmo banco for sincronizado de novo)
         notificarVenda(venda);
 
-        escreverBanco(db);
+        if (!escreverBancoSeInalterado(db, res)) return;
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, venda, mensagem: `Conta da Mesa ${cmd.mesa} finalizada com sucesso!` }));
@@ -937,7 +1094,7 @@ const server = http.createServer((req, res) => {
           f.pontos.push({ data: agoraIso, tipo: 'saida' });
         }
 
-        escreverBanco(db);
+        if (!escreverBancoSeInalterado(db, res)) return;
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
@@ -1017,7 +1174,7 @@ const server = http.createServer((req, res) => {
         f.bloqueadoEm = new Date().toISOString();
         f.motivoBloqueio = motivo || 'Bloqueio preventivo pelo Administrador';
 
-        escreverBanco(db);
+        if (!escreverBancoSeInalterado(db, res)) return;
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
@@ -1053,7 +1210,7 @@ const server = http.createServer((req, res) => {
         f.bloqueadoEm = null;
         f.motivoBloqueio = null;
 
-        escreverBanco(db);
+        if (!escreverBancoSeInalterado(db, res)) return;
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
@@ -1138,8 +1295,14 @@ const server = http.createServer((req, res) => {
           // escreveu antes, rejeita com 409 + o dado atual (nunca descarta
           // silenciosamente o trabalho do outro lado). Escrita centralizada
           // (2.5.44 / A10) — mesmo caminho do PDV (IPC).
-          const revisaoBase = dadosNovo.revisaoBase != null ? Number(dadosNovo.revisaoBase) : null;
-          const resultado = salvarBancoComRevisao(dadosNovo, revisaoBase);
+          // 2.5.45 / K6+A23: a base vai crua para o helper — converter
+          // aqui transformava "abc"/{} em NaN e a checagem era pulada.
+          const resultado = salvarBancoComRevisao(dadosNovo, dadosNovo.revisaoBase);
+          if (!resultado.ok && resultado.validacao) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, erro: resultado.erro || 'Dados inválidos.' }));
+            return;
+          }
           if (!resultado.ok && resultado.conflito) {
             res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({

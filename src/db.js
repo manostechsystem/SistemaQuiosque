@@ -896,10 +896,14 @@ const DB = (() => {
     estado.config.dataUltimaComanda = dataDia;
     estado.config.ultimoNumeroComanda = numeroComanda;
 
-    // Baixa de estoque: pulada quando o estoque já foi baixado no
-    // lançamento do pedido (fechamento de comanda — P2), para não baixar 2x.
+    // Baixa de estoque por item (2.5.45 / A3): itens que vieram da comanda
+    // já tiveram a baixa no lançamento (P2) e não baixam de novo; itens
+    // acrescentados pelo caixa baixam aqui. pularBaixaEstoque (usado pelo
+    // fecharComandaMesa, que passa só itens da comanda) continua pulando
+    // tudo.
     if (!pularBaixaEstoque) {
       itens.forEach(i => {
+        if (i.deComanda) return;
         const p = produto(i.produtoId);
         if (p && p.controlaEstoque) p.estoque = Math.max(0, p.estoque - i.qtd);
       });

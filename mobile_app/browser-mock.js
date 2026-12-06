@@ -48,6 +48,21 @@ if (!window.pdv) {
     const pend = lerPendencia();
     if (!pend) return { ok: true };
     if (pend.conflito) return { ok: false, conflito: true };
+    // 2.5.45 / K6: pendência SEM base (formato legado 2.5.43, ou salva
+    // antes de qualquer sync) NÃO é enviada — a base dela é desconhecida
+    // e não pode ser adivinhada: forçar a revisão conhecida (a atual,
+    // confirmada no download deste sync) faz o servidor aceitar e a
+    // descarga apaga a venda do PC em silêncio (provado em harness na
+    // 2.5.45: a base "atual" não é a base da pendência). Marca conflito
+    // para o usuário refazer a ação após sincronizar — a alteração fica
+    // guardada, nada é perdido nem sobrescrito. Pendências 2.5.44+ sempre
+    // trazem a base (salvar() a grava) e descarregam normalmente.
+    if (pend.revisaoBase == null) {
+      gravarPendencia(pend.dados, null, true);
+      try { window.dispatchEvent(new CustomEvent('manostech:db-conflito', { detail: { erro: 'O banco foi atualizado por outro aparelho.' } })); } catch {}
+      try { alert('O banco foi atualizado por outro aparelho. Os dados foram recarregados — refaça a ação. (Sua alteração offline ficou guardada e não foi enviada.)'); } catch {}
+      return { ok: false, conflito: true };
+    }
     try {
       const hostAtivo = await obterHostAtivo();
       const urls = ['/api/db'];
@@ -59,7 +74,7 @@ if (!window.pdv) {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 4000);
           const corpo = { ...pend.dados };
-          if (pend.revisaoBase != null) corpo.revisaoBase = pend.revisaoBase;
+          corpo.revisaoBase = pend.revisaoBase;
           const resp = await fetch(u, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

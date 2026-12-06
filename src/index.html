@@ -111,7 +111,7 @@
           Computador novo? Restaurar backup por CNPJ
         </button>
         <div style="font-size:11px;color:var(--tinta-3);margin-top:4px">
-          ManosTech System · v2.5.44
+          ManosTech System · v2.5.45
         </div>
       </div>
     </div>
@@ -149,6 +149,16 @@
       </button>
     </div>
   </header>
+
+  <!-- 2.5.45 / A5: aviso persistente de falha na impressora da cozinha.
+       Fica visível enquanto houver pedido preso na fila por falha de
+       impressão; some sozinho quando a impressão volta a funcionar. -->
+  <div class="banner-alerta-estoque" id="alerta-cozinha-box" hidden>
+    <div>
+      <b style="font-size:13.5px">Impressora da cozinha falhou — o pedido continua na fila</b>
+      <span style="font-size:12px;display:block;opacity:.85;margin-top:2px">A cozinha ainda não recebeu o pedido. Verifique papel e conexão da impressora — o sistema tenta imprimir de novo sozinho.</span>
+    </div>
+  </div>
 
   <div class="casca">
     <!-- Trilho lateral -->
@@ -1225,7 +1235,7 @@
                   Desenvolvido por: <span style="color:var(--primaria-forte)">ManosTech System</span>
                 </div>
                 <div style="font-size:12px;color:var(--tinta-2);font-weight:700;margin-top:2px">
-                  Versão do Software: <b id="lbl-versao-sistema">v2.5.44 (Build 2026)</b> · Canal Estável
+                  Versão do Software: <b id="lbl-versao-sistema">v2.5.45 (Build 2026)</b> · Canal Estável
                 </div>
               </div>
 
