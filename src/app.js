@@ -740,44 +740,63 @@ const App = (() => {
         st.desconto = 0;
         renderCarrinho(); renderGrade();
 
-        // 1. Imprime cupom ou DANFE NFC-e da maquininha
+        // 2.5.51: a guia do estabelecimento (comanda da cozinha) imprime
+        // PRIMEIRO e a guia do cliente (cupom ou DANFE) DEPOIS. Sem pedido
+        // para a cozinha, nada é impresso automático: pergunta se quer a
+        // guia do cliente. O cupom já lista TODOS os itens + TOTAL +
+        // pagamento/troco e a comanda SÓ os itens de cozinha (nada muda no
+        // conteúdo de cada guia).
+        const temCozinha = itensCozinha.length > 0 && cfg().cozinhaAtiva !== false;
+        const numComTxt = `Pedido #${DB.numeroComanda(venda.numeroComanda || venda.numero)}`;
         const cupom = Printer.montarCupom(venda, cfg(), {
           chave: fiscal.chave,
           fiscal: !!fiscal.fiscal,
           dadosFiscais: fiscal
         });
-        Printer.imprimir(cupom, cfg(), 'caixa').then(async okCaixa => {
-          let okCozinha = null;
-          let viasCozinha = 1;
-          // 2. Se houver itens de cozinha e comanda ativa, imprime na impressora da cozinha
-          if (itensCozinha.length > 0 && cfg().cozinhaAtiva !== false) {
-            const comanda = Printer.montarComandaCozinha(venda, itensCozinha, cfg());
-            // Uma só impressora: a comanda sai na mesma impressora do cupom, em 2 vias
-            viasCozinha = Printer.viasCozinha(cfg());
-            okCozinha = await Printer.imprimir(comanda, cfg(), 'cozinha', viasCozinha);
-          }
-
-          confirmando = false; // Reset flag after printing
-
-          const numComTxt = `Pedido #${DB.numeroComanda(venda.numeroComanda || venda.numero)}`;
-          if (itensCozinha.length > 0 && cfg().cozinhaAtiva !== false) {
-            if (okCaixa && okCozinha) {
-              UI.toast(viasCozinha === 2
-                ? `${numComTxt} concluída: cupom + comanda (2 vias) na mesma impressora.`
-                : `${numComTxt} concluída: impresso no Caixa e na Cozinha.`);
-            } else if (okCaixa && !okCozinha) {
-              UI.toast(`${numComTxt} finalizada, mas Falha na impressora da Cozinha`, 'erro');
-            } else if (!okCaixa && okCozinha) {
-              UI.toast(`${numComTxt} finalizada, mas Falha na impressora do Caixa`, 'erro');
+        (async () => {
+          try {
+            if (temCozinha) {
+              // 1. Comanda da cozinha (2 vias se uma só impressora)
+              const comanda = Printer.montarComandaCozinha(venda, itensCozinha, cfg());
+              const viasCozinha = Printer.viasCozinha(cfg());
+              const okCozinha = await Printer.imprimir(comanda, cfg(), 'cozinha', viasCozinha);
+              // 2. Guia do cliente (cupom ou DANFE)
+              const okCaixa = await Printer.imprimir(cupom, cfg(), 'caixa');
+              confirmando = false;
+              if (okCaixa && okCozinha) {
+                UI.toast(viasCozinha === 2
+                  ? `${numComTxt} concluída: comanda (2 vias) + cupom na mesma impressora.`
+                  : `${numComTxt} concluída: impresso na Cozinha e no Caixa.`);
+              } else if (okCaixa && !okCozinha) {
+                UI.toast(`${numComTxt} finalizada, mas Falha na impressora da Cozinha`, 'erro');
+              } else if (!okCaixa && okCozinha) {
+                UI.toast(`${numComTxt} finalizada, mas Falha na impressora do Caixa`, 'erro');
+              } else {
+                UI.toast(`${numComTxt} finalizada: Falha geral nas impressões`, 'erro');
+              }
             } else {
-              UI.toast(`${numComTxt} finalizada: Falha geral nas impressões`, 'erro');
+              const quer = await UI.confirmar({
+                titulo: 'Imprimir guia do cliente?',
+                texto: 'Não há pedido para a cozinha. Deseja imprimir a guia do cliente com tudo que foi comprado e pago?',
+                acao: 'Imprimir'
+              });
+              if (!quer) {
+                confirmando = false;
+                UI.toast('Pedido concluído sem impressão.');
+                return;
+              }
+              const okCaixa = await Printer.imprimir(cupom, cfg(), 'caixa');
+              confirmando = false;
+              UI.toast(okCaixa
+                ? `${numComTxt} concluída: cupom impresso.`
+                : `${numComTxt} finalizada, mas Falha na impressora do Caixa`, okCaixa ? 'ok' : 'erro');
             }
-          } else {
-            UI.toast(okCaixa
-              ? `${numComTxt} concluída: cupom impresso.`
-              : `${numComTxt} finalizada, mas Falha na impressora do Caixa`, okCaixa ? 'ok' : 'erro');
+          } catch (err) {
+            confirmando = false;
+            console.error(err);
+            UI.toast(`${numComTxt} finalizada: Falha geral nas impressões`, 'erro');
           }
-        });
+        })();
         setTimeout(() => $('#busca').focus(), 60);
       } catch (err) {
         confirmando = false;
@@ -1278,6 +1297,8 @@ const App = (() => {
   }
 
   function renderRelatorios() {
+    // 2.5.51: funcionário (não-admin) só vê as vendas do dia.
+    if (st.usuario?.papel !== 'admin') st.periodo = 'hoje';
     const r = resumo(st.periodo);
     const nomePeriodo = st.periodo === 'hoje' ? 'Hoje' : `Últimos ${st.periodo} dias`;
     $('#rel-data').textContent = `${nomePeriodo} · ${r.qtdVendas} ${r.qtdVendas === 1 ? 'venda' : 'vendas'}`;
@@ -1349,6 +1370,14 @@ const App = (() => {
     });
 
     $$('#rel-periodo .seg').forEach(b => b.classList.toggle('ativo', b.dataset.periodo === st.periodo));
+
+    // 2.5.51: funcionário só vê Hoje — esconde 7/30 (display, pois .seg tem
+    // display próprio no CSS e o atributo hidden não esconderia) e o
+    // histórico de caixas fechados (mostra faturamento de dias anteriores).
+    const ehAdminRel = st.usuario?.papel === 'admin';
+    $$('#rel-periodo .seg').forEach(b => { b.style.display = (!ehAdminRel && b.dataset.periodo !== 'hoje') ? 'none' : ''; });
+    const painelCxHist = $('#painel-cxhist');
+    if (painelCxHist) painelCxHist.hidden = !ehAdminRel;
 
     const hist = DB.caixasFechados();
     $('#cxhist-vazio').hidden = hist.length > 0;
@@ -3294,7 +3323,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
   function aplicarLogoSistema(logoUrl) {
     let src = logoUrl;
     if (!src || src.includes('logo.png')) {
-      src = 'assets/manostech-logo.png?v=2.5.50';
+      src = 'assets/manostech-logo.png?v=2.5.51';
     }
     const logoTopo = $('#app-logo-topo');
     if (logoTopo) {
@@ -4582,9 +4611,13 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     if ($('#btn-novo-funcionario')) $('#btn-novo-funcionario').onclick = () => editarFuncionario(null);
 
-    $$('#rel-periodo .seg').forEach(b => b.onclick = () => { st.periodo = b.dataset.periodo; renderCaixaVista(); });
+    $$('#rel-periodo .seg').forEach(b => b.onclick = () => {
+      // 2.5.51: funcionário só vê Hoje — qualquer outro período volta para 'hoje'.
+      st.periodo = st.usuario?.papel !== 'admin' ? 'hoje' : b.dataset.periodo;
+      renderCaixaVista();
+    });
     $('#btn-imprimir-mov').onclick = () => {
-      const r = resumo(st.periodo);
+      const r = resumo(st.usuario?.papel !== 'admin' ? 'hoje' : st.periodo);
       if (!r.vendas.length) return UI.toast('Nada para imprimir no período', 'erro');
       Printer.imprimir(Printer.montarFechamento(r, cfg()), cfg())
         .then(ok => UI.toast(ok ? 'Fechamento enviado para impressão' : 'Impressão cancelada ou indisponível', ok ? 'ok' : 'erro'));
@@ -4954,7 +4987,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.50';
+      let versaoLocal = '2.5.51';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {
