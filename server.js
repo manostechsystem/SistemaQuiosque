@@ -59,6 +59,17 @@ function lerBanco() {
     return {};
   }
 }
+
+// 2.5.52 / Correção: Chave Mestra de Suporte lida SEMPRE no servidor,
+// contra o arquivo em DATA_DIR (nunca no JS do cliente). Cria o arquivo
+// se não existir. O valor NUNCA é logado nem devolvido.
+function lerChaveMestra() {
+  const arquivoChave = path.join(DATA_DIR, 'chave_mestra.txt');
+  if (!fs.existsSync(arquivoChave)) {
+    fs.writeFileSync(arquivoChave, 'ROTA-MESTRE-9988', 'utf8');
+  }
+  return fs.readFileSync(arquivoChave, 'utf8').trim();
+}
 function escreverBanco(db) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = DATA_FILE + '.tmp';
@@ -1560,6 +1571,124 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 2.5.52 / Correção: valida a Chave Mestra de Suporte no servidor
+  // (para revelar a seção do túnel nas Configurações). A chave NUNCA
+  // volta na resposta nem é logada.
+  if (pathname === '/api/suporte/validar' && req.method === 'POST') {
+    let corpo = '';
+    req.on('data', c => corpo += c);
+    req.on('end', () => {
+      const responder = (codigo, obj) => {
+        res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(obj));
+      };
+      try {
+        const body = JSON.parse(corpo || '{}');
+        const chave = String(body.chaveMestra || '').trim();
+        if (chave && chave === lerChaveMestra()) {
+          responder(200, { ok: true });
+        } else {
+          responder(403, { ok: false, erro: 'Chave inválida.' });
+        }
+      } catch {
+        responder(400, { ok: false, erro: 'Chave inválida.' });
+      }
+    });
+    return;
+  }
+
+  // 2.5.52 / Salva ou remove o token do túnel FIXO (Configurações →
+  // Endereço fixo do celular) e reinicia o túnel. O valor do token
+  // NUNCA volta na resposta nem é logado (K2).
+  if (pathname === '/api/tunnel-fixo' && req.method === 'POST') {
+    let corpo = '';
+    req.on('data', c => corpo += c);
+    req.on('end', async () => {
+      const responder = (codigo, obj) => {
+        res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(obj));
+      };
+      const esperarOnlineFixo = async (urlEsperada, ms) => {
+        const fim = Date.now() + ms;
+        while (Date.now() < fim) {
+          const st = Tunnel.obterStatus();
+          if (st.fixo && st.status === 'online' && st.url === urlEsperada) return true;
+          await new Promise(r => setTimeout(r, 500));
+        }
+        return false;
+      };
+      // Em teste, TUNNEL_FIXO_ESPERA_MS encurta a espera (padrão: 20 s).
+      const esperaMs = Number(process.env.TUNNEL_FIXO_ESPERA_MS || 20000);
+      try {
+        const body = JSON.parse(corpo || '{}');
+        // 2.5.52 / Correção: toda escrita no túnel exige a Chave
+        // Mestra de Suporte, validada no servidor contra
+        // chave_mestra.txt. Chave errada ou ausente → 403, nada
+        // escrito, túnel intocado.
+        const chaveMestra = String(body.chaveMestra || '').trim();
+        if (!chaveMestra || chaveMestra !== lerChaveMestra()) {
+          responder(403, { ok: false, erro: 'Chave inválida.' });
+          return;
+        }
+        const temTokenNoCorpo = Object.prototype.hasOwnProperty.call(body, 'token');
+        const token = temTokenNoCorpo ? String(body.token || '').trim() : null;
+        const url = String(body.url || '').trim().replace(/\/$/, '');
+
+        // Remover: token vazio explícito apaga os dois arquivos e volta ao rápido.
+        if (temTokenNoCorpo && !token) {
+          try { fs.unlinkSync(path.join(DATA_DIR, 'tunnel_token.txt')); } catch {}
+          try { fs.unlinkSync(path.join(DATA_DIR, 'tunnel_url_fixa.txt')); } catch {}
+          console.log('[TUNNEL] Token fixo removido — voltando ao link automático.');
+          await Tunnel.reiniciar(PORT);
+          const st = Tunnel.obterStatus();
+          responder(200, { ok: true, fixo: false, url: st.url || '', status: st.status });
+          return;
+        }
+
+        // A URL é pública e sempre validada (mesmo sem token no corpo).
+        if (!/^https:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/\S*)?$/.test(url) || /\s/.test(url)) {
+          responder(400, { ok: false, erro: 'Endereço inválido — use https://seu-endereco, sem espaços e sem barra no fim.' });
+          return;
+        }
+        if (temTokenNoCorpo && token.length < 20) {
+          responder(400, { ok: false, erro: 'Token inválido — cole o token completo do túnel.' });
+          return;
+        }
+        // Só trocar a URL sem token novo exige um token já salvo.
+        if (!temTokenNoCorpo && !Tunnel.obterStatus().temToken) {
+          responder(400, { ok: false, erro: 'Cole o token do túnel para fixar o endereço.' });
+          return;
+        }
+
+        if (temTokenNoCorpo) {
+          fs.writeFileSync(path.join(DATA_DIR, 'tunnel_token.txt'), token, 'utf8');
+        }
+        fs.writeFileSync(path.join(DATA_DIR, 'tunnel_url_fixa.txt'), url, 'utf8');
+        console.log('[TUNNEL] Endereço fixo salvo, reiniciando o túnel...');
+        await Tunnel.reiniciar(PORT);
+
+        const online = await esperarOnlineFixo(url, esperaMs);
+        if (online) {
+          responder(200, { ok: true, fixo: true, url, status: 'online' });
+          return;
+        }
+
+        // Fail-safe: token não aceito — apaga o token e volta ao túnel
+        // rápido para o app não ficar sem link nenhum. A URL fica salva
+        // para a próxima tentativa (não precisa digitar de novo).
+        try { fs.unlinkSync(path.join(DATA_DIR, 'tunnel_token.txt')); } catch {}
+        console.warn('[TUNNEL] Túnel fixo não ficou online — token removido, voltando ao link automático.');
+        await Tunnel.reiniciar(PORT);
+        const st = Tunnel.obterStatus();
+        responder(502, { ok: false, erro: 'O token não foi aceito — confira o token copiado.', fixo: false, url: st.url || '', status: st.status });
+      } catch (err) {
+        console.warn('[TUNNEL] Falha ao salvar o endereço fixo:', err.message);
+        responder(500, { ok: false, erro: 'Não foi possível salvar o endereço fixo. Tente novamente.' });
+      }
+    });
+    return;
+  }
+
   // Endpoint para gerar QR Code de conexão imediata do celular do administrador
   if (pathname === '/api/qrcode-mobile') {
     (async () => {
@@ -1830,11 +1959,7 @@ if (typeof DATA_FILE === 'string' && fs.existsSync(DATA_FILE)) {
 
           const db = lerBanco();
           const arquivoPin = path.join(DATA_DIR, 'pin_recuperacao.json');
-          const arquivoChave = path.join(DATA_DIR, 'chave_mestra.txt');
-          if (!fs.existsSync(arquivoChave)) {
-            fs.writeFileSync(arquivoChave, 'ROTA-MESTRE-9988', 'utf8');
-          }
-          const chaveMestraValida = fs.readFileSync(arquivoChave, 'utf8').trim();
+          const chaveMestraValida = lerChaveMestra();
 
           if (acao === 'solicitar') {
             const usuarioOuEmail = String(dados.identificador || '').trim().toLowerCase();
