@@ -878,6 +878,20 @@
       let garcomLogado = null;
       let cardapio = { categorias: [], produtos: [] };
       let pedidoAtual = []; // [{ produtoId, nome, preco, qtd, obs, vaiParaCozinha }]
+      // 2.5.44 / C4: chave de idempotência do envio atual — gerada uma vez
+      // por conteúdo e reutilizada no reenvio (o servidor devolve a
+      // resposta original sem duplicar). Mudou o conteúdo, muda a chave.
+      let idempotenciaEnvioAtual = null; // { chave, resumo }
+      function gerarIdempotencia() {
+        try { if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID(); } catch {}
+        return 'idem-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+      }
+      function obterChaveIdempotencia(resumo) {
+        if (!idempotenciaEnvioAtual || idempotenciaEnvioAtual.resumo !== resumo) {
+          idempotenciaEnvioAtual = { chave: gerarIdempotencia(), resumo };
+        }
+        return idempotenciaEnvioAtual.chave;
+      }
       let mesaAtual = '';
       let formaPagamentoEscolhida = 'pix';
       let mesaSelecionadaDetalhes = null;
@@ -1489,7 +1503,14 @@
         btn.disabled = true;
         btn.textContent = 'Enviando p/ Cozinha & Caixa...';
 
+        // A chave identifica ESTE envio (mesa + itens + obs + garçom): o
+        // reenvio do mesmo conteúdo reusa a chave; mudou o conteúdo, muda a chave.
+        const resumoEnvio = JSON.stringify({ mesa, itens: pedidoAtual, obs: obsGeral, garcomId: garcomLogado.id });
+        const idempotencia = obterChaveIdempotencia(resumoEnvio);
+
         try {
+          const ctrlEnvio = new AbortController();
+          const timerEnvio = setTimeout(() => ctrlEnvio.abort(), 15000);
           const resp = await fetch('/api/garcom/pedido', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1500,13 +1521,17 @@
               itens: pedidoAtual.map(i => ({ ...i, obs: (i.obs || '').trim() || obsGeral })),
               garcom: garcomLogado.nome,
               garcomId: garcomLogado.id,
-              obs: obsGeral
-            })
+              obs: obsGeral,
+              idempotencia
+            }),
+            signal: ctrlEnvio.signal
           });
+          clearTimeout(timerEnvio);
 
           const res = await resp.json();
           if (res.ok) {
             toast(`✅ Pedido da Mesa ${mesa} enviado à Cozinha e ao Caixa!`, '🚀');
+            idempotenciaEnvioAtual = null;
             pedidoAtual = [];
             $('#rev-obs').value = '';
             $('#modal-revisao-pedido').classList.remove('aberto');
@@ -1531,7 +1556,10 @@
             alert(res.erro || 'Erro ao lançar pedido.');
           }
         } catch (e) {
-          alert('Erro de comunicação com o servidor do quiosque.');
+          // A resposta se perdeu (timeout de 15 s ou rede): o pedido PODE
+          // ter sido lançado. Não reenvia às cegas — confere em Mesas
+          // primeiro (o reenvio do mesmo conteúdo reusa a chave e não duplica).
+          alert('Envio não confirmado. Confira em Mesas antes de reenviar — o pedido pode já ter sido lançado.');
         } finally {
           btn.disabled = false;
           btn.textContent = '🚀 Disparar Pedido p/ Cozinha & Caixa';

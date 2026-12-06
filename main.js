@@ -43,7 +43,13 @@ function lerDados() {
   try {
     if (!fs.existsSync(DATA_FILE)) return structuredClone(PADRAO);
     const brutos = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    return { ...structuredClone(PADRAO), ...brutos, config: { ...PADRAO.config, ...brutos.config } };
+    const dados = { ...structuredClone(PADRAO), ...brutos, config: { ...PADRAO.config, ...brutos.config } };
+    // 2.5.44 / A10: carimba a revisão atual para o PDV salvar com base.
+    try {
+      const servidor = require('./server.js');
+      if (servidor && typeof servidor.obterRevisao === 'function') dados._revisao = servidor.obterRevisao();
+    } catch {}
+    return dados;
   } catch (err) {
     console.error('Falha ao ler dados:', err);
     const backup = DATA_FILE + '.corrompido-' + Date.now();
@@ -66,20 +72,43 @@ function agendarBackupNuvem() {
 }
 
 function salvarDados(dados) {
-  // Lê o banco anterior para detectar vendas/alertas novos e avisar o celular
-  // na hora: antes o push só disparava no POST /api/db, então a venda feita
-  // no PC só notificava quando algum celular sincronizava — esse era o atraso.
+  // 2.5.44 / A10: a escrita passa pelo servidor (revisão) — o PDV não
+  // escreve mais direto no arquivo, senão um snapshot defasado (até 3 s
+  // do polling) sobrescreve o pedido do garçom / a venda do celular sem
+  // ver. Em conflito, devolve { conflito:true, dados } para o renderer
+  // recarregar e avisar (igual ao 409 do celular).
+  const revisaoBase = (dados && dados._revisao != null) ? Number(dados._revisao) : null;
+  let servidor = null;
+  try { servidor = require('./server.js'); } catch {}
+  if (servidor && typeof servidor.salvarBancoComRevisao === 'function') {
+    const resultado = servidor.salvarBancoComRevisao(dados, revisaoBase);
+    if (!resultado.ok && resultado.conflito) {
+      return { ok: false, conflito: true, revisao: resultado.revisao, dados: resultado.dados };
+    }
+    agendarBackupNuvem();
+    try {
+      if (typeof servidor.detectarEventosPush === 'function') {
+        servidor.detectarEventosPush(resultado.dbAntes, dados);
+      }
+    } catch {}
+    return { ok: true, revisao: resultado.revisao };
+  }
+  // Fallback (servidor indisponível — não deveria acontecer): escrita
+  // direta como antes, sem checagem de revisão.
   let dbAntes = null;
   try { if (fs.existsSync(DATA_FILE)) dbAntes = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch {}
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(dados));
+  const limpo = { ...dados };
+  delete limpo._revisao;
+  delete limpo.revisaoBase;
+  fs.writeFileSync(tmp, JSON.stringify(limpo));
   fs.renameSync(tmp, DATA_FILE);
   agendarBackupNuvem();
   try {
-    const servidor = require('./server.js');
-    if (servidor && typeof servidor.detectarEventosPush === 'function') {
-      servidor.detectarEventosPush(dbAntes, dados);
+    const serv2 = require('./server.js');
+    if (serv2 && typeof serv2.detectarEventosPush === 'function') {
+      serv2.detectarEventosPush(dbAntes, limpo);
     }
   } catch {}
   return true;

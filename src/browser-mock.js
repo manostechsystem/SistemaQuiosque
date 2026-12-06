@@ -20,21 +20,72 @@ if (!window.pdv) {
     } catch {}
   }
 
-  // Tenta descarregar pendências acumuladas quando o PC volta a ficar online
-  async function descarregarPendenciasPc() {
+  // Pendência offline: o snapshot + a revisão-base da época do salvamento.
+  // A base é o que permite o 409 no servidor: sem ela, a descarga
+  // sobrescrevia a venda do PC sem ver (C1). Formato legado (2.5.43-)
+  // era o snapshot cru, sem base — tratado como base desconhecida.
+  function lerPendencia() {
     try {
-      const pendente = localStorage.getItem(PENDENCIAS_KEY);
-      if (!pendente) return;
-      const resp = await fetch('/api/db', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: pendente
-      });
-      if (resp.ok) {
-        localStorage.removeItem(PENDENCIAS_KEY);
-        console.log('[SYNC] Pendências offline sincronizadas com o PC da loja com sucesso!');
+      const raw = localStorage.getItem(PENDENCIAS_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (p && p.dados && typeof p.dados === 'object') {
+        return { dados: p.dados, revisaoBase: p.revisaoBase != null ? Number(p.revisaoBase) : null, conflito: !!p.conflito };
       }
-    } catch {}
+      if (p && (p.produtos || p.categorias || p.config)) return { dados: p, revisaoBase: null, conflito: false };
+      return null;
+    } catch { return null; }
+  }
+  function gravarPendencia(dados, revisaoBase, conflito) {
+    try { localStorage.setItem(PENDENCIAS_KEY, JSON.stringify({ dados, revisaoBase: revisaoBase != null ? revisaoBase : null, conflito: !!conflito })); } catch {}
+  }
+
+  // Tenta descarregar pendências acumuladas quando o PC volta a ficar online.
+  // Retorna { ok:true, revisao } | { conflito:true, dados } | { ok:false }.
+  // 409 = o PC escreveu depois da nossa base: NÃO apaga a pendência (marca
+  // como conflito para não reenviar), recarrega o dado do PC e avisa UMA vez.
+  async function descarregarPendenciasPc() {
+    const pend = lerPendencia();
+    if (!pend) return { ok: true };
+    if (pend.conflito) return { ok: false, conflito: true };
+    try {
+      const hostAtivo = await obterHostAtivo();
+      const urls = ['/api/db'];
+      if (hostAtivo && !window.location.origin.includes(new URL(hostAtivo).hostname)) {
+        urls.unshift(`${hostAtivo}/api/db`);
+      }
+      for (const u of urls) {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 4000);
+          const corpo = { ...pend.dados };
+          if (pend.revisaoBase != null) corpo.revisaoBase = pend.revisaoBase;
+          const resp = await fetch(u, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(corpo),
+            signal: ctrl.signal
+          });
+          clearTimeout(timer);
+          if (resp.status === 409) {
+            let dadosPC = null;
+            try { const c = await resp.json(); if (c && c.dados) dadosPC = c.dados; } catch {}
+            gravarPendencia(pend.dados, pend.revisaoBase, true);
+            try { window.dispatchEvent(new CustomEvent('manostech:db-conflito', { detail: { erro: 'O banco foi atualizado por outro aparelho.' } })); } catch {}
+            try { alert('O banco foi atualizado por outro aparelho. Os dados foram recarregados — refaça a ação. (Sua alteração offline ficou guardada e não foi enviada.)'); } catch {}
+            return { ok: false, conflito: true, dados: dadosPC };
+          }
+          if (resp.ok) {
+            let revisao = null;
+            try { const r = await resp.json(); if (r && r.revisao != null) revisao = r.revisao; } catch {}
+            try { localStorage.removeItem(PENDENCIAS_KEY); } catch {}
+            console.log('[SYNC] Pendências offline sincronizadas com o PC da loja com sucesso!');
+            return { ok: true, revisao };
+          }
+        } catch {}
+      }
+      return { ok: false };
+    } catch { return { ok: false }; }
   }
 
   let ultimoHostDescoberto = '';
@@ -103,19 +154,35 @@ if (!window.pdv) {
     ler: async () => {
       // CAMADA 0 (leve): revisão inalterada + cópia local salva = sem
       // baixar o arquivo inteiro a cada sync (3 s PC / 6 s celular).
+      // 2.5.44 / C2: a revisão só é confirmada DEPOIS do download
+      // bem-sucedido (CAMADA 1) — antes ela era gravada aqui, antes de
+      // baixar, e um download falho deixava o dado velho servido como
+      // "PC Conectado" para sempre.
       try {
         const rev = await consultarRevisaoBanco();
         if (rev && rev.ok && revisaoConhecida != null && rev.revisao === revisaoConhecida && (!rev.hash || !hashBancoConhecido || rev.hash === hashBancoConhecido)) {
-          const local = localStorage.getItem(STORAGE_KEY);
-          if (local) {
-            const dadosLocais = JSON.parse(local);
-            if (dadosLocais && (dadosLocais.produtos || dadosLocais.categorias || dadosLocais.config)) {
+          let dadosLocais = null;
+          try { dadosLocais = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch {}
+          if (dadosLocais && (dadosLocais.produtos || dadosLocais.categorias || dadosLocais.config)) {
+            // C2: a cópia local só vale se carregar a revisão conhecida.
+            // Sem carimbo (legado) confia no hash; com carimbo divergente,
+            // cai para a CAMADA 1 e baixa o dado novo.
+            if (dadosLocais._revisao == null || dadosLocais._revisao === revisaoConhecida) {
+              // A1: descarrega a pendência mesmo com a revisão igual
+              // (o PC pode ter voltado sem escrever nada) — com await.
+              const descarga = await descarregarPendenciasPc();
+              if (descarga.conflito && descarga.dados) {
+                // O PC venceu o conflito: passa a usar o dado dele.
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(descarga.dados)); } catch {}
+                if (descarga.dados._revisao != null) guardarRevisaoBanco(descarga.dados._revisao, null);
+                atualizarStatusConexao('pc');
+                return descarga.dados;
+              }
               atualizarStatusConexao('pc');
               return dadosLocais;
             }
           }
         }
-        if (rev && rev.ok) guardarRevisaoBanco(rev.revisao, rev.hash);
       } catch {}
       // CAMADA 1: Tenta sincronizar com o computador da loja (PC principal via túnel ativo ou rede local)
       try {
@@ -137,7 +204,7 @@ if (!window.pdv) {
                 if (dados._revisao != null) guardarRevisaoBanco(dados._revisao, null);
                 try { localStorage.setItem(STORAGE_KEY, JSON.stringify(dados)); } catch {}
                 atualizarStatusConexao('pc');
-                descarregarPendenciasPc();
+                await descarregarPendenciasPc();
                 return dados;
               }
             }
@@ -158,9 +225,10 @@ if (!window.pdv) {
               if (resp.ok) {
                 const dados = await resp.json();
                 if (dados && (dados.produtos?.length || dados.categorias?.length || dados.config)) {
+                  if (dados._revisao != null) guardarRevisaoBanco(dados._revisao, null);
                   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(dados)); } catch {}
                   atualizarStatusConexao('pc');
-                  descarregarPendenciasPc();
+                  await descarregarPendenciasPc();
                   return dados;
                 }
               }
@@ -232,9 +300,10 @@ if (!window.pdv) {
 
     salvar: async (dados) => {
       // 1. Salva no localStorage local imediatamente (nunca perde dados mesmo sem internet)
+      // 2.5.44 / C1: a pendência guarda a revisão-base da época do salvamento.
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(dados));
-        localStorage.setItem(PENDENCIAS_KEY, JSON.stringify(dados));
+        gravarPendencia(dados, revisaoConhecida, false);
       } catch {}
 
       // 2. Se houver conexão com o PC da loja, persiste no servidor
@@ -272,6 +341,10 @@ if (!window.pdv) {
                   alert('O banco foi atualizado por outro aparelho. Os dados foram recarregados — refaça a ação.');
                 }
               } catch {}
+              // 2.5.44 / C1: marca a pendência como conflito para a descarga
+              // não reenviar nem avisar de novo — a alteração fica guardada
+              // até o usuário refazer a ação.
+              try { const p = lerPendencia(); if (p) gravarPendencia(p.dados, p.revisaoBase, true); } catch {}
               salvouPc = true; // não é falha de rede: não tenta a nuvem por cima
               break;
             }
