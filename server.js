@@ -1579,7 +1579,11 @@ const server = http.createServer((req, res) => {
         const nomeLoja = db.config?.loja || 'ManosTech System';
         const urlLocal = `http://${ipLocal}:${PORT}/mobile.html`;
         const tunnelInfo = Tunnel.obterStatus();
-        const urlTunnel = tunnelInfo.urlMobile || db.config?.urlTunnel || '';
+        // 2.5.50 / quando o túnel é FIXO, a URL salva (db.config.urlTunnel)
+        // pode ser um link rápido VELHO de uma sessão anterior — ela nunca
+        // pode vencer o endereço fixo. Sem túnel fixo no ar, cai no
+        // fallback da página na nuvem (urlWebNuvem) em vez de um link morto.
+        const urlTunnel = tunnelInfo.urlMobile || (!tunnelInfo.fixo && db.config?.urlTunnel) || '';
         const tokenPareamento = Dispositivos.gerarTokenPareamento();
         const cnpjLimpo = (db.config?.cnpj || '').replace(/\D/g, '') || 'SEM_CNPJ';
         const urlBase = urlTunnel || urlLocal;
@@ -1611,6 +1615,7 @@ const server = http.createServer((req, res) => {
           urlWebNuvem,
           tunnelOnline: !!urlTunnel && (tunnelInfo.status === 'online' || !!db.config?.urlTunnel),
           tunnelStatus: tunnelInfo.status,
+          fixo: !!tunnelInfo.fixo,
           tokenPareamento,
           qrCode: qrCodeDataUrl,
           dispositivos

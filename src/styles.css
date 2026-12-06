@@ -964,6 +964,16 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   padding-right: 4px;
   padding-bottom: 4px;
 }
+/* 2.5.50 / #grade é o CONTÊINER do PDV: os filhos diretos dela já são
+   grades por conta própria (.grade-cats, .grade da vista filtrada) ou
+   blocos de largura total (.cat-bloco__head, .btn-voltar-cats). Se #grade
+   fosse grid, cada filho viraria UMA trilha estreita (~158px) e o auto-fill
+   interno colapsava para 1 coluna — cartões empilhados na vertical.
+   display:block (especificidade de ID vence a classe) mantém flex:1 e
+   overflow-y:auto da classe e devolve a largura toda aos filhos. */
+#grade {
+  display: block;
+}
 .grade::-webkit-scrollbar, .painel::-webkit-scrollbar, .carrinho__lista::-webkit-scrollbar,
 .tabela-caixa::-webkit-scrollbar, .modal__corpo::-webkit-scrollbar, .config-grade::-webkit-scrollbar { width: 10px; height: 10px; }
 .grade::-webkit-scrollbar-thumb, .painel::-webkit-scrollbar-thumb, .carrinho__lista::-webkit-scrollbar-thumb,
