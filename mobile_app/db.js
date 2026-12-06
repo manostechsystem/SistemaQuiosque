@@ -16,14 +16,55 @@ const DB = (() => {
 
   const PADRAO = {
     categorias: [
-      { id: 'cat-bebidas', nome: 'Bebidas', ordem: 1 },
-      { id: 'cat-comidas', nome: 'Alimentos & Refeições', ordem: 2 },
-      { id: 'cat-sobremesas', nome: 'Sobremesas & Doces', ordem: 3 },
-      { id: 'cat-servicos', nome: 'Serviços & Diversos', ordem: 4 },
-      { id: 'cat-descartaveis', nome: 'Descartáveis & Insumos', ordem: 5 },
-      { id: 'cat-outros', nome: 'Outros', ordem: 6 }
+      { id: 'cat-pastel-salgado', nome: 'Pastel Salgado', ordem: 1 },
+      { id: 'cat-pastel-especial', nome: 'Pastel Especial', ordem: 2 },
+      { id: 'cat-pastel-doce', nome: 'Pastel Doce', ordem: 3 },
+      { id: 'cat-hot-dog', nome: 'Hot Dog', ordem: 4 },
+      { id: 'cat-porcoes', nome: 'Porções', ordem: 5 },
+      { id: 'cat-batata-chips', nome: 'Batata Chips', ordem: 6 },
+      { id: 'cat-pipoca-doce', nome: 'Pipoca Doce', ordem: 7 },
+      { id: 'cat-bebidas', nome: 'Bebidas', ordem: 8 },
+      { id: 'cat-milho-pamonha', nome: 'Milho & Pamonha', ordem: 9 },
+      { id: 'cat-descartaveis', nome: 'Descartáveis & Insumos', ordem: 10 },
+      { id: 'cat-outros', nome: 'Outros', ordem: 11 }
     ],
-    produtos: [],
+    produtos: [
+      { id: 'prod-pastel-carne', nome: 'Pastel de Carne', preco: 20, categoriaId: 'cat-pastel-salgado', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-queijo', nome: 'Pastel de Queijo', preco: 20, categoriaId: 'cat-pastel-salgado', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-pizza', nome: 'Pastel de Pizza', preco: 20, categoriaId: 'cat-pastel-salgado', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-frango', nome: 'Pastel de Frango', preco: 20, categoriaId: 'cat-pastel-salgado', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-camarao', nome: 'Pastel de Camarão', preco: 35, categoriaId: 'cat-pastel-especial', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-berbigao', nome: 'Pastel de Berbigão', preco: 35, categoriaId: 'cat-pastel-especial', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-carne-seca', nome: 'Pastel de Carne Seca', preco: 35, categoriaId: 'cat-pastel-especial', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-nutella', nome: 'Pastel de Nutella', preco: 25, categoriaId: 'cat-pastel-doce', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '18069000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-nutella-morango', nome: 'Pastel de Nutella com Morango', preco: 25, categoriaId: 'cat-pastel-doce', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '18069000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-bananada', nome: 'Pastel de Bananada', preco: 25, categoriaId: 'cat-pastel-doce', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '18069000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pastel-romeu-julieta', nome: 'Pastel de Romeu e Julieta', preco: 25, categoriaId: 'cat-pastel-doce', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '18069000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-hot-dog', nome: 'Hot Dog', preco: 20, categoriaId: 'cat-hot-dog', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-porcao-camarao', nome: 'Porção de Camarão', preco: 90, categoriaId: 'cat-porcoes', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-porcao-isca', nome: 'Porção de Isca', preco: 70, categoriaId: 'cat-porcoes', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-porcao-batata-frita', nome: 'Porção de Batata Frita', preco: 50, categoriaId: 'cat-porcoes', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-porcao-batata-calabresa', nome: 'Porção de Batata Frita com Calabresa', preco: 65, categoriaId: 'cat-porcoes', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-espeto-camarao', nome: 'Espeto de Camarão', preco: 25, categoriaId: 'cat-porcoes', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-batata-chips-g', nome: 'Batata Chips G', preco: 25, categoriaId: 'cat-batata-chips', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-batata-chips-gg', nome: 'Batata Chips GG', preco: 50, categoriaId: 'cat-batata-chips', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pipoca-doce-g', nome: 'Pipoca Doce G', preco: 20, categoriaId: 'cat-pipoca-doce', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: true, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-refri-lata', nome: 'Refri Lata', preco: 8, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-caldo-cana-copo', nome: 'Caldo de Cana (Copo 400 ml)', preco: 15, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-caldo-cana-garrafa', nome: 'Caldo de Cana (Garrafa 500 ml)', preco: 20, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-suco-del-valle', nome: 'Suco Del Valle', preco: 10, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-agua-mineral', nome: 'Água Mineral', preco: 5, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-agua-coco', nome: 'Água de Coco', preco: 15, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-caipirinha-limao', nome: 'Caipirinha de Limão', preco: 25, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-caipirinha-morango', nome: 'Caipirinha de Morango', preco: 35, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-cerveja-lata', nome: 'Cerveja Lata', preco: 10, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-heineken', nome: 'Heineken Long Neck', preco: 18, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-corona', nome: 'Corona Long Neck', preco: 15, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-budweiser', nome: 'Budweiser Long Neck', preco: 15, categoriaId: 'cat-bebidas', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '22021000', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-milho', nome: 'Milho', preco: 10, categoriaId: 'cat-milho-pamonha', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pamonha-doce', nome: 'Pamonha Doce', preco: 15, categoriaId: 'cat-milho-pamonha', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null },
+      { id: 'prod-pamonha-salgada', nome: 'Pamonha Salgada', preco: 15, categoriaId: 'cat-milho-pamonha', tipo: 'produto', codigo: '', controlaEstoque: false, estoque: 0, estoqueMinimo: 5, vaiParaCozinha: false, acessoRapido: false, opcoes: null, ncm: '21069090', cfop: '5102', csosn: '102', unidadeTributavel: 'UN', aliquotaFederal: null, aliquotaEstadual: null }
+    ],
     vendas: [],
     ajustes: [],
     caixas: [],
@@ -51,7 +92,7 @@ const DB = (() => {
       larguraCozinha: 80,
       comandaVias: 1,
       semeado: false,
-      versaoCatalogo: 3,
+      versaoCatalogo: 4,
       logo: '',
       logoMonocromatica: '',
       imprimirLogoCupom: true,
@@ -144,6 +185,21 @@ const DB = (() => {
     estado.config = { ...PADRAO.config, ...(dados.config || {}) };
     estado.config.versaoCatalogo = versaoCarregada;
 
+    // 2.5.47 / migração do cardápio (versão 3 → 4, one-shot): a instalação
+    // existente com o catálogo vazio recebe o menu do PADRAO. A trava é a
+    // versão, não o vazio — depois de migrado, esvaziar o catálogo de
+    // propósito NÃO ressemeia. Categorias existentes são preservadas
+    // (o menu é somado por id).
+    if ((estado.config.versaoCatalogo || 0) < 4) {
+      if (!estado.produtos || estado.produtos.length === 0) {
+        estado.produtos = structuredClone(PADRAO.produtos);
+        const idsCat = new Set(estado.categorias.map(c => c.id));
+        PADRAO.categorias.forEach(c => { if (!idsCat.has(c.id)) estado.categorias.push(structuredClone(c)); });
+      }
+      estado.config.versaoCatalogo = 4;
+      await salvar();
+    }
+
     // Inicialização e consistência da comanda diária (todo dia zera a contagem)
     if (!estado.config.dataUltimaComanda) {
       estado.config.dataUltimaComanda = hoje();
@@ -181,7 +237,7 @@ const DB = (() => {
 
     if (!estado.config.semeado) {
       estado.config.semeado = true;
-      estado.config.versaoCatalogo = 3;
+      estado.config.versaoCatalogo = 4;
       await salvar();
     }
     estado.produtos.forEach(p => {
@@ -674,6 +730,10 @@ const DB = (() => {
     estado.compras.push(registro);
     salvar(); alertar();
     return registro;
+  }
+
+  function comprasImportadas() {
+    return (estado.compras || []).slice().sort((a, b) => new Date(b.dataImportacao) - new Date(a.dataImportacao));
   }
 
 
