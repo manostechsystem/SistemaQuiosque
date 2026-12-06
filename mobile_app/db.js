@@ -185,17 +185,34 @@ const DB = (() => {
     estado.config = { ...PADRAO.config, ...(dados.config || {}) };
     estado.config.versaoCatalogo = versaoCarregada;
 
-    // 2.5.47 / migração do cardápio (versão 3 → 4, one-shot): a instalação
-    // existente com o catálogo vazio recebe o menu do PADRAO. A trava é a
-    // versão, não o vazio — depois de migrado, esvaziar o catálogo de
-    // propósito NÃO ressemeia. Categorias existentes são preservadas
-    // (o menu é somado por id).
+    // 2.5.48 / mescla do cardápio: soma os itens do menu que faltam, sem
+    // remover nem sobrescrever nada do usuário. Um produto do PADRAO é
+    // pulado se já existir outro com o mesmo id OU com o mesmo nome
+    // normalizado (minúsculas, sem acento, espaços colapsados).
+    // Categorias entram por id.
+    function normalizarNomeProduto(nome) {
+      return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+    function mesclarCardapioPadrao(produtos, categorias) {
+      const ids = new Set((produtos || []).map(p => p.id));
+      const nomes = new Set((produtos || []).map(p => normalizarNomeProduto(p.nome)));
+      PADRAO.produtos.forEach(p => {
+        if (!ids.has(p.id) && !nomes.has(normalizarNomeProduto(p.nome))) produtos.push(structuredClone(p));
+      });
+      const idsCat = new Set((categorias || []).map(c => c.id));
+      PADRAO.categorias.forEach(c => { if (!idsCat.has(c.id)) categorias.push(structuredClone(c)); });
+    }
+
+    // 2.5.48 / migração do cardápio (versão 3 → 4, one-shot): o menu do
+    // PADRAO é MESCLADO no catálogo existente — os itens que faltam são
+    // somados, sem remover nem sobrescrever nada do usuário (o catálogo
+    // vazio continua recebendo o menu inteiro). A trava é a versão, não
+    // o vazio — depois de migrado, esvaziar o catálogo de propósito NÃO
+    // ressemeia. Categorias existentes são preservadas (o menu é somado
+    // por id).
     if ((estado.config.versaoCatalogo || 0) < 4) {
-      if (!estado.produtos || estado.produtos.length === 0) {
-        estado.produtos = structuredClone(PADRAO.produtos);
-        const idsCat = new Set(estado.categorias.map(c => c.id));
-        PADRAO.categorias.forEach(c => { if (!idsCat.has(c.id)) estado.categorias.push(structuredClone(c)); });
-      }
+      if (!Array.isArray(estado.produtos)) estado.produtos = [];
+      mesclarCardapioPadrao(estado.produtos, estado.categorias);
       estado.config.versaoCatalogo = 4;
       await salvar();
     }
