@@ -916,7 +916,7 @@
 
         <button class="drawer-item" id="btn-drawer-update">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Atualizações (v2.5.48)</span>
+          <span>Atualizações (v2.5.49)</span>
         </button>
       </div>
 
@@ -2962,7 +2962,7 @@
         }
       }
 
-      let VERSAO_LOCAL_APP = '2.5.48';
+      let VERSAO_LOCAL_APP = '2.5.49';
 
       async function verificarAtualizacoesApk(manual = false) {
         try {
@@ -3381,11 +3381,22 @@
             window.history.replaceState({}, document.title, window.location.pathname);
             console.log('[MOBILE] Conectado e autenticado via QR Code');
           } else {
-            alert(dados.erro || 'Código de conexão expirado ou inválido.');
+            // Token morto (uso único já consumido ou 15 min expirados — ex.:
+            // PWA instalado com a URL do QR salva na tela inicial): sem
+            // alert — leva ao painel de reconexão com o scanner interno.
             window.history.replaceState({}, document.title, window.location.pathname);
+            if ($('#painel-qr-reconectar')) $('#painel-qr-reconectar').hidden = false;
+            if ($('#form-login-adm')) $('#form-login-adm').hidden = true;
+            const statusEl = $('#qr-status-msg');
+            if (statusEl) statusEl.textContent = "Este QR já foi usado ou expirou. Gere um novo QR no computador e toque em 'Ler QR Code' para conectar este aparelho.";
           }
         } catch (err) {
           console.warn('[MOBILE] Erro no pareamento QR Code:', err);
+          window.history.replaceState({}, document.title, window.location.pathname);
+          if ($('#painel-qr-reconectar')) $('#painel-qr-reconectar').hidden = false;
+          if ($('#form-login-adm')) $('#form-login-adm').hidden = true;
+          const statusEl = $('#qr-status-msg');
+          if (statusEl) statusEl.textContent = 'Sem conexão com o computador. Verifique o Wi-Fi.';
         }
       }
 

@@ -122,6 +122,17 @@ const App = (() => {
     return ICONES_CATEGORIAS[c.id] || 'comida';
   }
 
+  // 2.5.49 / volta à grade de categorias: limpa a busca junto, senão
+  // a vista "Todas" com termo mostraria a lista de busca, não a grade.
+  function voltarParaCategorias() {
+    st.cat = 'todas';
+    st.busca = '';
+    const inputBusca = $('#busca');
+    if (inputBusca) inputBusca.value = '';
+    renderCategorias();
+    renderGrade();
+  }
+
   function renderCategorias() {
     const lista = DB.categorias();
     const prods = produtos();
@@ -137,10 +148,12 @@ const App = (() => {
       </button>
       ${lista.map(c => {
         // Órfãos (categoriaId inválido/ausente) contam no chip "Outros",
-        // igual ao bloco "Outros" da vista "Todas" em renderGrade.
+        // igual ao cartão "Outros" da grade de categorias.
         const n = /outro/i.test(c.nome)
           ? prods.filter(p => p.categoriaId === c.id || !lista.some(cc => cc.id === p.categoriaId)).length
           : prods.filter(p => p.categoriaId === c.id).length;
+        // 2.5.49: categoria vazia não vira chip (nem as genéricas antigas).
+        if (!n) return '';
         const ico = iconeCategoria(c);
         const tagCozinha = /pastel/i.test(c.nome) ? `<span class="cat__tag-cozinha">${UI.icone('cozinha')} Cozinha</span>` : '';
         return `
@@ -153,6 +166,8 @@ const App = (() => {
       }).join('')}`;
 
     $$('#cats .cat').forEach(b => b.onclick = () => {
+      // 2.5.49: "Todos" volta à grade de categorias (e limpa a busca).
+      if (b.dataset.cat === 'todas') { voltarParaCategorias(); return; }
       st.cat = b.dataset.cat;
       renderCategorias();
       renderGrade();
@@ -193,7 +208,8 @@ const App = (() => {
     // busca, catálogo, estoque, preços e carrinho), não redesenha a grade
     // inteira a cada tecla/clique.
     const chaveGrade = [st.cat, termo, ehAdmin ? 'a' : 'c',
-      prods.map(p => `${p.id}:${p.estoque}:${p.preco}:${p.acessoRapido ? 1 : 0}`).join(','),
+      prods.map(p => `${p.id}:${p.estoque}:${p.preco}:${p.acessoRapido ? 1 : 0}:${p.categoriaId}`).join(','),
+      DB.categorias().map(c => `${c.id}:${c.nome}:${c.ordem}`).join(','),
       st.carrinho.map(i => `${i.itemKey || i.produtoId}:${i.qtd}`).join(',')
     ].join('|');
     if (chaveGrade === ultimoRenderGradeChave) return;
@@ -208,6 +224,8 @@ const App = (() => {
     if (!grade) return;
 
     if (st.cat === 'todas' && !termo) {
+      // 2.5.49: vista "Todas" mostra uma grade de cartões de categoria —
+      // clicar num cartão abre a vista filtrada daquela categoria.
       const cats = DB.categorias();
       let html = '';
       let totalExibido = 0;
@@ -215,7 +233,7 @@ const App = (() => {
       cats.forEach(c => {
         let itensDaCat = prods.filter(p => p.categoriaId === c.id);
         // Órfãos (categoriaId inválido/ausente, ex.: importação antiga)
-        // entram no bloco "Outros" em vez de sumirem da grade.
+        // entram no cartão "Outros" em vez de sumirem da grade.
         if (/outro/i.test(c.nome)) {
           itensDaCat = itensDaCat.concat(prods.filter(p => !cats.some(cc => cc.id === p.categoriaId)));
         }
@@ -223,25 +241,25 @@ const App = (() => {
         totalExibido += itensDaCat.length;
         const ico = iconeCategoria(c);
         const ehPastel = /pastel/i.test(c.nome);
+        const n = itensDaCat.length;
 
         html += `
-          <div class="cat-bloco">
-            <div class="cat-bloco__head">
-              <div class="cat-bloco__tit">
-                <span class="cat-bloco__ico">${UI.icone(ico)}</span>
-                <h3>${UI.escapar(c.nome)}</h3>
-                ${ehPastel ? `<span class="cat-bloco__badge-cozinha">${UI.icone('cozinha')} Impresso na Cozinha</span>` : ''}
-              </div>
-              <span class="cat-bloco__contagem">${itensDaCat.length} ${itensDaCat.length === 1 ? 'item' : 'itens'}</span>
-            </div>
-            <div class="grade" style="margin-bottom:6px">
-              ${itensDaCat.map(p => montarCardProduto(p, ehAdmin)).join('')}
-            </div>
-          </div>`;
+          <button class="cat-card" data-cat="${c.id}" title="${UI.escapar(c.nome)} — ${n} ${n === 1 ? 'item' : 'itens'}">
+            <span class="cat-card__ico">${UI.icone(ico)}</span>
+            <span class="cat-card__nome">${UI.escapar(c.nome)}</span>
+            <span class="cat-card__n">${n} ${n === 1 ? 'item' : 'itens'}</span>
+            ${ehPastel ? `<span class="cat-card__badge-cozinha">${UI.icone('cozinha')} Impresso na Cozinha</span>` : ''}
+          </button>`;
       });
 
       vazio.hidden = totalExibido > 0;
-      grade.innerHTML = html;
+      grade.innerHTML = `<div class="grade-cats">${html}</div>`;
+
+      $$('#grade .cat-card').forEach(b => b.onclick = () => {
+        st.cat = b.dataset.cat;
+        renderCategorias();
+        renderGrade();
+      });
     } else {
       const lista = filtrarProdutos();
       vazio.hidden = lista.length > 0;
@@ -251,6 +269,7 @@ const App = (() => {
         const ico = catAtual ? iconeCategoria(catAtual) : 'comida';
         grade.innerHTML = `
           ${catAtual ? `
+          <button class="btn-voltar-cats" data-voltar-cats="1">← Categorias</button>
           <div class="cat-bloco__head" style="margin-bottom:12px">
             <div class="cat-bloco__tit">
               <span class="cat-bloco__ico">${UI.icone(ico)}</span>
@@ -262,6 +281,7 @@ const App = (() => {
           <div class="grade">
             ${lista.map(p => montarCardProduto(p, ehAdmin)).join('')}
           </div>`;
+        $$('#grade .btn-voltar-cats').forEach(b => b.onclick = voltarParaCategorias);
       } else {
         grade.innerHTML = '';
       }
@@ -849,14 +869,15 @@ const App = (() => {
         const cid = b.dataset.catEdit;
         const c = DB.categorias().find(x => x.id === cid);
         if (!c) return;
-        UI.prompt({
+        promptCampos({
           titulo: 'Editar categoria',
           campos: [
-            { id: 'ec-nome', label: 'Nome da Categoria', valor: c.nome, requerido: true }
+            { id: 'ec-nome', rotulo: 'Nome da Categoria', valor: c.nome, requerido: true }
           ],
-          acao: 'Salvar'
+          textoBotao: 'Salvar'
         }).then(v => {
           if (!v) return;
+          if (!v['ec-nome']) { UI.toast('Informe o nome da categoria.', 'erro'); return; }
           try {
             DB.salvarCategoria({ id: c.id, nome: v['ec-nome'].trim(), ordem: c.ordem });
             renderMenuCategoriasEstoque();
@@ -895,14 +916,15 @@ const App = (() => {
   }
 
   function abrirModalNovaCategoria() {
-    UI.prompt({
+    promptCampos({
       titulo: 'Nova Categoria',
       campos: [
-        { id: 'nc-nome', label: 'Nome da Categoria', placeholder: 'Ex.: Sobremesas, Petiscos, Bebidas', requerido: true }
+        { id: 'nc-nome', rotulo: 'Nome da Categoria', placeholder: 'Ex.: Sobremesas, Petiscos, Bebidas', requerido: true }
       ],
-      acao: 'Cadastrar'
+      textoBotao: 'Cadastrar'
     }).then(v => {
       if (!v) return;
+      if (!v['nc-nome']) { UI.toast('Informe o nome da categoria.', 'erro'); return; }
       try {
         const catNova = DB.salvarCategoria({ nome: v['nc-nome'].trim() });
         st.retCatFiltro = catNova.id;
@@ -3272,7 +3294,7 @@ ${emailRemetente ? `E-mail de contato: ${emailRemetente}` : ''}`;
   function aplicarLogoSistema(logoUrl) {
     let src = logoUrl;
     if (!src || src.includes('logo.png')) {
-      src = 'assets/manostech-logo.png?v=2.5.48';
+      src = 'assets/manostech-logo.png?v=2.5.49';
     }
     const logoTopo = $('#app-logo-topo');
     if (logoTopo) {
@@ -4924,7 +4946,7 @@ TOTAL A PAGAR:                 ${DB.moeda(cmd.total).padStart(9, ' ')}
 
     // ==================== VERIFICAÇÃO REAL DE ATUALIZAÇÕES (MANOSTECH SYSTEM) ====================
     async function checarAtualizacoesSistema(manual = true) {
-      let versaoLocal = '2.5.48';
+      let versaoLocal = '2.5.49';
       try {
         const respLoc = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
         if (respLoc.ok) {

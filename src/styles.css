@@ -630,6 +630,8 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   padding: 6px 12px;
   background: rgba(255, 255, 255, .7);
   border: 1px solid var(--borda);
@@ -639,6 +641,8 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
 .cat-bloco__tit {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 8px;
 }
 .cat-bloco__ico {
@@ -677,7 +681,103 @@ h1, h2, h3, .num { font-family: 'Baloo 2', 'DM Sans', sans-serif; letter-spacing
   font-size: 11px;
   color: var(--tinta-3);
   font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
+
+/* 2.5.49 / Grade de cartões de categoria (vista "Todas" do PDV) */
+.grade-cats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  align-content: start;
+  padding-right: 4px;
+  padding-bottom: 4px;
+}
+.cat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 104px;
+  padding: 14px;
+  text-align: left;
+  background: var(--elevado);
+  border: 1px solid var(--borda);
+  border-left: 4px solid var(--primaria);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all .14s ease;
+  overflow: hidden;
+}
+.cat-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primaria);
+  box-shadow: 0 8px 16px -8px rgba(70, 42, 18, .35);
+  background: #fff;
+}
+.cat-card:active { transform: scale(.97); }
+.cat-card__ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cat-card__ico svg {
+  width: 22px;
+  height: 22px;
+  color: var(--primaria-forte);
+}
+.cat-card__nome {
+  font-family: 'Baloo 2', sans-serif;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.2;
+  color: var(--tinta);
+}
+.cat-card__n {
+  font-size: 12px;
+  color: var(--tinta-3);
+  font-weight: 600;
+}
+.cat-card__badge-cozinha {
+  font-size: 11px;
+  font-weight: 700;
+  color: #A9341B;
+  background: #FEE8E1;
+  border: 1px solid rgba(192, 68, 43, .3);
+  padding: 2px 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cat-card__badge-cozinha svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 2.5.49 / Voltar à grade de categorias (topo da vista filtrada) */
+.btn-voltar-cats {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primaria-escura);
+  background: var(--elevado);
+  border: 1px solid var(--borda-forte);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all .14s ease;
+}
+.btn-voltar-cats:hover {
+  border-color: var(--primaria);
+  background: #fff;
+}
+.btn-voltar-cats:active { transform: scale(.97); }
 
 .prod__tag-cozinha {
   font-size: 11px;
